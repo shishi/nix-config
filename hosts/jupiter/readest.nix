@@ -45,6 +45,7 @@ let
       ../../patches/readest-auth-startup-session.patch
       ../../patches/readest-auth-request-timeout.patch
       ../../patches/readest-supabase-js-2.119.patch
+      ../../patches/readest-progress-handoff.patch
     ];
   };
   webImage = "readest-local:${builtins.baseNameOf webBuildSource}";
