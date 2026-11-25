@@ -1,0 +1,1221 @@
+--- a/apps/readest-app/public/locales/ja/translation.json
++++ b/apps/readest-app/public/locales/ja/translation.json
+@@ -669,6 +669,7 @@
+   "Sample": "サンプル",
+   "Download": "ダウンロード",
+   "Open & Read": "開いて読む",
++  "Read Online": "ダウンロードせずに読む",
+   "Tags": "タグ",
+   "Tag": "タグ",
+   "First": "最初",
+--- a/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
++++ b/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
+@@ -79,6 +79,36 @@
+   afterEach(() => {
+     cleanup();
+     vi.clearAllMocks();
++  });
++
++  it('offers reading a NAS archive before downloading it', async () => {
++    const onReadArchive = vi.fn(async () => undefined);
++    const onDownload = vi.fn(async () => null);
++    const href = '/nas-books/shelf/book.zip?dl';
++
++    render(
++      <DropdownProvider>
++        <PublicationView
++          publication={{
++            metadata: { title: 'NAS comic' },
++            links: [{ rel: REL.ACQ, href, type: 'application/zip' }],
++            images: [],
++          }}
++          baseURL={window.location.origin + '/nas-books/shelf/?opds'}
++          resolveURL={(link, base) => new URL(link, base).toString()}
++          onReadArchive={onReadArchive}
++          onDownload={onDownload}
++          onNavigate={vi.fn()}
++          onGenerateCachedImageUrl={async (url) => url}
++        />
++      </DropdownProvider>,
++    );
++
++    fireEvent.click(screen.getByRole('button', { name: 'Read Online' }));
++
++    await waitFor(() => expect(onReadArchive).toHaveBeenCalledWith(window.location.origin + href));
++    expect(onDownload).not.toHaveBeenCalled();
++    expect(screen.getByRole('button', { name: /^Download/ })).toBeTruthy();
+   });
+ 
+   it('keeps a Download Again override when a source match opens an existing book', async () => {
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/services/nasArchiveDownload.test.ts
+@@ -0,0 +1,214 @@
++import { Blob, File } from 'node:buffer';
++import { afterEach, expect, test, vi } from 'vitest';
++
++import { downloadNasArchive } from '@/services/opds/nasArchiveDownload';
++
++const archiveUrl = 'https://example.test/catalog/Volume%201.zip';
++const timestamp = 'Tue, 25 Nov 2025 01:00:00 GMT';
++
++const interruptedResponse = (validator: Record<string, string>) => {
++  let firstChunk = true;
++  const body = new ReadableStream<Uint8Array>({
++    pull(controller) {
++      if (firstChunk) {
++        controller.enqueue(new Uint8Array([1, 2, 3, 4]));
++        firstChunk = false;
++      } else {
++        controller.error(new TypeError('Connection closed'));
++      }
++    },
++  });
++  return new Response(body, { headers: { 'Content-Length': '8', ...validator } });
++};
++
++const partialResponse = (contentRange: string, etag: string, body = new Uint8Array([5, 6, 7, 8])) =>
++  new Response(body, {
++    status: 206,
++    headers: { 'Content-Range': contentRange, ETag: etag },
++  });
++
++const stubStorage = (writableAvailable = true) => {
++  const contents: number[] = [];
++  let position = 0;
++  const writable = {
++    write: vi.fn(async (data: Uint8Array) => {
++      contents.splice(position, data.length, ...data);
++      position += data.length;
++    }),
++    truncate: async (size: number) => {
++      contents.length = size;
++    },
++    seek: async (offset: number) => {
++      position = offset;
++    },
++    close: vi.fn(async () => {}),
++    abort: vi.fn(async () => {}),
++  };
++  const removeEntry = vi.fn(async (_name: string) => {});
++  const getFileHandle = vi.fn(async (name: string, _options: { create: boolean }) => ({
++    createWritable: writableAvailable ? async () => writable : undefined,
++    getFile: async () => new File([Uint8Array.from(contents)], name),
++  }));
++  vi.stubGlobal('Blob', Blob);
++  vi.stubGlobal('File', File);
++  vi.stubGlobal('navigator', {
++    storage: { getDirectory: async () => ({ getFileHandle, removeEntry }) },
++  });
++  return { getFileHandle, removeEntry, writable };
++};
++
++afterEach(() => vi.unstubAllGlobals());
++
++test('resumes an interrupted archive from the last written byte', async () => {
++  const { getFileHandle, removeEntry, writable } = stubStorage();
++  const fetch = vi
++    .fn<typeof globalThis.fetch>()
++    .mockResolvedValueOnce(interruptedResponse({ ETag: '"v1"' }))
++    .mockResolvedValueOnce(partialResponse('bytes 4-7/8', '"v1"'));
++  vi.stubGlobal('fetch', fetch);
++  const progress = vi.fn();
++
++  const result = await downloadNasArchive(archiveUrl, progress, {
++    Authorization: 'test-authorization',
++  });
++  expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
++    'test-authorization',
++  );
++  expect(Object.fromEntries(new Headers(fetch.mock.calls[1]?.[1]?.headers))).toEqual({
++    authorization: 'test-authorization',
++    'if-range': '"v1"',
++    range: 'bytes=4-',
++  });
++  expect([...new Uint8Array(await result.file.arrayBuffer())]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
++  expect(result.file.name).toBe('Volume 1.zip');
++  expect(progress.mock.calls.map(([payload]) => [payload.progress, payload.total])).toEqual([
++    [4, 8],
++    [8, 8],
++  ]);
++  expect(writable.close).toHaveBeenCalledOnce();
++  expect(removeEntry).not.toHaveBeenCalled();
++  await result.release();
++  expect(removeEntry).toHaveBeenCalledWith(getFileHandle.mock.calls[0]?.[0]);
++});
++
++test('uses a matching Last-Modified date when no ETag is available', async () => {
++  stubStorage();
++  const fetch = vi
++    .fn<typeof globalThis.fetch>()
++    .mockResolvedValueOnce(
++      interruptedResponse({
++        'Last-Modified': timestamp,
++        Date: 'Wed, 26 Nov 2025 01:00:00 GMT',
++      }),
++    )
++    .mockResolvedValueOnce(
++      new Response(new Uint8Array([5, 6, 7, 8]), {
++        status: 206,
++        headers: { 'Content-Range': 'bytes 4-7/8', 'Last-Modified': timestamp },
++      }),
++    );
++  vi.stubGlobal('fetch', fetch);
++
++  const { file, release } = await downloadNasArchive(archiveUrl);
++  expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get('If-Range')).toBe(timestamp);
++  expect(file.size).toBe(8);
++  await release();
++});
++
++test('replaces the entire partial file if the second response is a full archive', async () => {
++  stubStorage();
++  const fetch = vi
++    .fn<typeof globalThis.fetch>()
++    .mockResolvedValueOnce(interruptedResponse({ ETag: '"v1"' }))
++    .mockResolvedValueOnce(
++      new Response(new Uint8Array([9, 8, 7]), {
++        headers: { 'Content-Length': '3', ETag: '"v2"' },
++      }),
++    );
++  vi.stubGlobal('fetch', fetch);
++
++  const { file, release } = await downloadNasArchive(archiveUrl);
++  expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([9, 8, 7]);
++  expect(fetch).toHaveBeenCalledTimes(2);
++  await release();
++});
++
++test.each([
++  ['first byte', 'bytes 3-7/8', '"v1"'],
++  ['last byte', 'bytes 4-6/8', '"v1"'],
++  ['total size', 'bytes 4-7/9', '"v1"'],
++  ['validator', 'bytes 4-7/8', '"v2"'],
++])('discards a partial response with a mismatched %s', async (_label, contentRange, etag) => {
++  const { removeEntry, writable } = stubStorage();
++  const fetch = vi
++    .fn<typeof globalThis.fetch>()
++    .mockResolvedValueOnce(interruptedResponse({ ETag: '"v1"' }))
++    .mockResolvedValueOnce(partialResponse(contentRange, etag));
++  vi.stubGlobal('fetch', fetch);
++
++  await expect(downloadNasArchive(archiveUrl)).rejects.toThrow();
++  expect(fetch).toHaveBeenCalledTimes(2);
++  expect(writable.write).toHaveBeenCalledOnce();
++  expect(writable.close).not.toHaveBeenCalled();
++  expect(removeEntry).toHaveBeenCalledOnce();
++});
++
++test('rejects a clean EOF before the reported size if safe resumption is unavailable', async () => {
++  const { removeEntry, writable } = stubStorage();
++  const fetch = vi.fn(
++    async () => new Response(new Uint8Array([1, 2]), { headers: { 'Content-Length': '4' } }),
++  );
++  vi.stubGlobal('fetch', fetch);
++
++  await expect(downloadNasArchive(archiveUrl)).rejects.toThrow();
++  expect(fetch).toHaveBeenCalledOnce();
++  expect(writable.close).not.toHaveBeenCalled();
++  expect(removeEntry).toHaveBeenCalledOnce();
++});
++
++test('gives up after a second incomplete response and removes the partial file', async () => {
++  const { removeEntry, writable } = stubStorage();
++  const fetch = vi
++    .fn<typeof globalThis.fetch>()
++    .mockResolvedValueOnce(interruptedResponse({ ETag: '"v1"' }))
++    .mockResolvedValueOnce(partialResponse('bytes 4-7/8', '"v1"', new Uint8Array([5, 6])));
++  vi.stubGlobal('fetch', fetch);
++
++  await expect(downloadNasArchive(archiveUrl)).rejects.toThrow();
++  expect(fetch).toHaveBeenCalledTimes(2);
++  expect(writable.close).not.toHaveBeenCalled();
++  expect(removeEntry).toHaveBeenCalledOnce();
++});
++
++test('reports an OPFS quota error without fetching a second time', async () => {
++  const { removeEntry, writable } = stubStorage();
++  const quotaError = new DOMException('Storage quota exceeded', 'QuotaExceededError');
++  writable.write.mockRejectedValueOnce(quotaError);
++  const fetch = vi.fn(async () => interruptedResponse({ ETag: '"v1"' }));
++  vi.stubGlobal('fetch', fetch);
++
++  await expect(downloadNasArchive(archiveUrl)).rejects.toBe(quotaError);
++  expect(fetch).toHaveBeenCalledOnce();
++  expect(writable.abort).toHaveBeenCalledOnce();
++  expect(removeEntry).toHaveBeenCalledOnce();
++});
++
++test('uses the Blob download when the writable file API is unavailable', async () => {
++  const { removeEntry } = stubStorage(false);
++  const fetch = vi.fn<typeof globalThis.fetch>(
++    async () => new Response(new Uint8Array([1, 2]), { headers: { 'Content-Length': '2' } }),
++  );
++  vi.stubGlobal('fetch', fetch);
++
++  const { file, release } = await downloadNasArchive(archiveUrl, undefined, {
++    Authorization: 'test-authorization',
++  });
++  expect(file.name).toBe('Volume 1.zip');
++  expect(file.size).toBe(2);
++  await release();
++  expect(fetch).toHaveBeenCalledOnce();
++  expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(
++    'test-authorization',
++  );
++  expect(removeEntry).toHaveBeenCalledOnce();
++});
+--- a/apps/readest-app/src/app/opds/components/PublicationView.tsx
++++ b/apps/readest-app/src/app/opds/components/PublicationView.tsx
+@@ -1,7 +1,7 @@
+ 'use client';
+ 
+ import clsx from 'clsx';
+-import { useEffect, useMemo, useState } from 'react';
++import { useEffect, useMemo, useState, useTransition } from 'react';
+ import { useRouter } from 'next/navigation';
+ import { IoPricetag } from 'react-icons/io5';
+ import { MdArrowDropDown } from 'react-icons/md';
+@@ -22,6 +22,7 @@
+ import { getImportErrorMessage, ImportError } from '@/services/errors';
+ import { eventDispatcher } from '@/utils/event';
+ import { navigateToReader } from '@/utils/nav';
++import { isSameOriginNasArchiveURL } from '@/utils/nasBooks';
+ import { CachedImage } from '@/components/CachedImage';
+ import { groupByArray, getOPDSNavLink, formatContributorName } from '../utils/opdsUtils';
+ import { getOPDSDescriptionHtml } from '../utils/opdsContent';
+@@ -48,6 +49,7 @@
+     onProgress?: (progress: { progress: number; total: number }) => void,
+   ) => Promise<Book | null | undefined>;
+   onStream?: (href: string, count: number, title: string, author: string) => void;
++  onReadArchive?: (url: string) => void;
+   onPlayAudio?: (tracks: OpdsAudioTrackLink[], title: string, author: string) => void;
+   onGenerateCachedImageUrl: (url: string, cacheVersion?: string) => Promise<string>;
+ }
+@@ -60,12 +62,15 @@
+   onNavigate,
+   onDownload,
+   onStream,
++  onReadArchive,
+   onPlayAudio,
+   onGenerateCachedImageUrl,
+ }: PublicationViewProps) {
+   const _ = useTranslation();
+   const router = useRouter();
+   const [downloading, setDownloading] = useState(false);
++  const [readingArchive, startReadingArchive] = useTransition();
++  const busy = downloading || readingArchive;
+   // Seeded from existingBook so users who reopen a publication they've already
+   // downloaded see "Open & Read" immediately, without having to re-download.
+   // When existingBook later changes (parent switches to a different
+@@ -143,6 +148,14 @@
+   const streamLinks = useMemo(() => {
+     return (linksByRel.get(REL.STREAM) || []) as OPDSStreamLink[];
+   }, [linksByRel]);
++
++  const readArchiveUrl =
++    onReadArchive && !downloadedBook
++      ? acquisitionLinks
++          .flatMap(({ links }) => links)
++          .map(({ href }) => (href ? resolveURL(href, baseURL) : ''))
++          .find(isSameOriginNasArchiveURL)
++      : undefined;
+ 
+   // Audio is streamed by the player, so it never belongs in the download
+   // buttons -- an entry with both (an audiobook plus its ebook) keeps the
+@@ -268,7 +281,7 @@
+       <button
+         type='button'
+         onClick={onPrimary}
+-        disabled={downloading}
++        disabled={busy}
+         className={clsx(
+           solid ? SOLID_ACTION : FLAT_ACTION,
+           'min-w-20 rounded-l-3xl rounded-r-none px-4',
+@@ -283,7 +296,7 @@
+           solid ? SOLID_ACTION : FLAT_ACTION,
+           'w-10 rounded-l-none rounded-r-3xl px-0',
+         )}
+-        disabled={downloading}
++        disabled={busy}
+         toggleButton={<MdArrowDropDown size={20} />}
+       >
+         {formatMenu(menuLinks)}
+@@ -364,6 +377,18 @@
+ 
+           {(acquisitionLinks.length > 0 || streamLinks.length > 0 || audioTracks.length > 0) && (
+             <div className='flex flex-wrap items-center gap-2'>
++              {readArchiveUrl && (
++                <button
++                  type='button'
++                  onClick={() => startReadingArchive(() => onReadArchive?.(readArchiveUrl))}
++                  disabled={busy}
++                  aria-busy={readingArchive}
++                  className={clsx(SOLID_ACTION, 'min-w-20 rounded-3xl px-4')}
++                >
++                  {readingArchive && <span className='loading loading-spinner loading-xs' />}
++                  {_('Read Online')}
++                </button>
++              )}
+               {acquisitionLinks.map(({ rel, links }) => {
+                 const validLinks = links.filter((l) => l.href);
+                 if (validLinks.length === 0) return null;
+@@ -400,7 +425,7 @@
+                         <button
+                           type='button'
+                           onClick={() => handleActionButton(preferred.href!, preferred.type)}
+-                          disabled={downloading}
++                          disabled={busy}
+                           className={clsx(SOLID_ACTION, 'min-w-20 rounded-3xl px-4')}
+                         >
+                           {_('Open & Read')}
+@@ -418,7 +443,7 @@
+                             onClick={() =>
+                               handleActionButton(preferred.href!, preferred.type, true)
+                             }
+-                            disabled={downloading}
++                            disabled={busy}
+                             className={clsx(FLAT_ACTION, 'min-w-20 rounded-3xl px-4')}
+                           >
+                             {_('Download Again')}
+@@ -429,8 +454,8 @@
+                       <button
+                         type='button'
+                         onClick={() => handleActionButton(preferred.href!, preferred.type)}
+-                        disabled={downloading}
+-                        className={clsx(SOLID_ACTION, 'min-w-20 rounded-3xl px-4')}
++                        disabled={busy}
++                        className={clsx(readArchiveUrl ? FLAT_ACTION : SOLID_ACTION, 'min-w-20 rounded-3xl px-4')}
+                       >
+                         {primaryLabel}
+                       </button>
+@@ -445,7 +470,7 @@
+                         label={_('Download')}
+                         className='dropdown-bottom dropdown-center flex justify-center'
+                         buttonClassName={clsx(SOLID_ACTION, 'min-w-20 gap-1 rounded-3xl px-4')}
+-                        disabled={downloading}
++                        disabled={busy}
+                         toggleButton={
+                           <div className='flex items-center gap-1'>
+                             {primaryLabel}
+--- a/apps/readest-app/src/app/opds/page.tsx
++++ b/apps/readest-app/src/app/opds/page.tsx
+@@ -10,6 +10,9 @@
+ import { isWebAppPlatform } from '@/services/environment';
+ import { recordFlow } from '@/services/sync/dataFlow/log';
+ import { downloadFile } from '@/libs/storage';
++import { downloadNasArchive } from '@/services/opds/nasArchiveDownload';
++import { openNasArchivePreview } from '@/services/opds/nasArchivePreview';
++import { isSameOriginNasArchiveURL } from '@/utils/nasBooks';
+ import { Toast } from '@/components/Toast';
+ import { useThemeStore } from '@/store/themeStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+@@ -599,6 +602,7 @@
+       onProgress?: (progress: { progress: number; total: number }) => void,
+     ) => {
+       if (!appService || !libraryLoaded) return;
++      let releaseArchive: (() => Promise<void>) | undefined;
+       try {
+         const url = resolveURL(href, state.baseURL);
+         const parsed = parseMediaType(type);
+@@ -634,35 +638,43 @@
+             }
+           }
+ 
+-          const pathname = decodeURIComponent(new URL(url).pathname);
+-          const ext = getFileExtFromMimeType(parsed?.mediaType) || getFileExtFromPath(pathname);
+-          const basename = uniqueId();
+-          const filename = ext ? `${basename}.${ext}` : basename;
+-          let dstFilePath = await appService?.resolveFilePath(filename, 'Cache');
+-          console.log('Downloading to:', url, dstFilePath);
+-
+-          const responseHeaders = await downloadFile({
+-            appService,
+-            dst: dstFilePath,
+-            cfp: '',
+-            url: downloadUrl,
+-            headers,
+-            singleThreaded: true,
+-            skipSslVerification: allowsSelfSignedCertAt(certOwnerRef.current, url),
+-            onProgress,
+-          });
+-          const probedFilename = await probeFilename(responseHeaders);
+-          if (probedFilename) {
+-            const newFilePath = await appService?.resolveFilePath(probedFilename, 'Cache');
+-            await appService?.copyFile(dstFilePath, 'None', newFilePath, 'None');
+-            await appService?.deleteFile(dstFilePath, 'None');
+-            console.log('Renamed downloaded file to:', newFilePath);
+-            dstFilePath = newFilePath;
++          let source: string | File;
++          if (isWebAppPlatform() && isSameOriginNasArchiveURL(url)) {
++            const archive = await downloadNasArchive(url, onProgress, headers);
++            source = archive.file;
++            releaseArchive = archive.release;
++          } else {
++            const pathname = decodeURIComponent(new URL(url).pathname);
++            const ext = getFileExtFromMimeType(parsed?.mediaType) || getFileExtFromPath(pathname);
++            const basename = uniqueId();
++            const filename = ext ? `${basename}.${ext}` : basename;
++            let dstFilePath = await appService?.resolveFilePath(filename, 'Cache');
++            console.log('Downloading to:', url, dstFilePath);
++
++            const responseHeaders = await downloadFile({
++              appService,
++              dst: dstFilePath,
++              cfp: '',
++              url: downloadUrl,
++              headers,
++              singleThreaded: true,
++              skipSslVerification: allowsSelfSignedCertAt(certOwnerRef.current, url),
++              onProgress,
++            });
++            const probedFilename = await probeFilename(responseHeaders);
++            if (probedFilename) {
++              const newFilePath = await appService?.resolveFilePath(probedFilename, 'Cache');
++              await appService?.copyFile(dstFilePath, 'None', newFilePath, 'None');
++              await appService?.deleteFile(dstFilePath, 'None');
++              console.log('Renamed downloaded file to:', newFilePath);
++              dstFilePath = newFilePath;
++            }
++            source = dstFilePath;
+           }
+ 
+           const { library, setLibrary } = useLibraryStore.getState();
+           try {
+-            const book = await appService.importBook(dstFilePath, library);
++            const book = await appService.importBook(source, library);
+             recordFlow({
+               connector: 'opds',
+               direction: 'pull',
+@@ -745,7 +757,11 @@
+               queueOPDSBookUploads(!!user, useSettingsStore.getState().settings, [book]);
+             }
+             setLibrary(library);
+-            appService.saveLibraryBooks(library);
++            if (releaseArchive) {
++              await appService.saveLibraryBooks(library);
++            } else {
++              void appService.saveLibraryBooks(library);
++            }
+             return book;
+           } catch (importError) {
+             console.error('Import error:', importError);
+@@ -761,6 +777,8 @@
+           error: e instanceof Error ? e.message : String(e),
+         });
+         throw e;
++      } finally {
++        await releaseArchive?.().catch((error) => console.warn('Archive cleanup failed:', error));
+       }
+     },
+     [
+@@ -772,6 +790,21 @@
+       publication,
+       publicationCoverHref,
+     ],
++  );
++
++  const handleReadArchive = useCallback(
++    (url: string) => {
++      if (!libraryLoaded || !isSameOriginNasArchiveURL(url)) return;
++      const metadata = publication ? getOPDSBookMetadata(publication) : undefined;
++      const author = metadata?.author;
++      const book = openNasArchivePreview(
++        url,
++        publication?.metadata.title,
++        Array.isArray(author) ? author.join(' & ') : author,
++      );
++      navigateToReader(router, [book.hash]);
++    },
++    [libraryLoaded, publication, router],
+   );
+ 
+   const handleStream = useCallback(
+@@ -1259,6 +1292,7 @@
+             baseURL={state.baseURL}
+             existingBook={existingBookForPublication}
+             onDownload={handleDownload}
++            onReadArchive={isWebAppPlatform() ? handleReadArchive : undefined}
+             onStream={handleStream}
+             onPlayAudio={handlePlayAudio}
+             resolveURL={resolveURL}
+--- a/apps/readest-app/src/app/opds/utils/opdsReq.ts
++++ b/apps/readest-app/src/app/opds/utils/opdsReq.ts
+@@ -13,6 +13,7 @@
+   serializeCustomHeaders,
+ } from '@/utils/customHeaders';
+ import { tlsFetch } from '@/utils/tls';
++import { isNasBooksURL } from '@/utils/nasBooks';
+ 
+ const OPDS_PROXY_URL = `${getAPIBaseUrl()}/opds/proxy`;
+ const NODE_OPDS_PROXY_URL = `${getNodeAPIBaseUrl()}/opds/proxy`;
+@@ -48,7 +49,7 @@
+ 
+   try {
+     const target = new URL(url);
+-    return target.origin === window.location.origin && target.pathname.startsWith('/nas-books/');
++    return isNasBooksURL(target, window.location.origin);
+   } catch {
+     return false;
+   }
+--- /dev/null
++++ b/apps/readest-app/src/services/opds/nasArchiveDownload.ts
+@@ -0,0 +1,231 @@
++import { getURLFilename } from '@/utils/path';
++import { UploadFileError, webDownload, type ProgressHandler } from '@/utils/transfer';
++
++const isIdentityEncoded = (headers: Headers) =>
++  (headers.get('Content-Encoding') ?? 'identity').toLowerCase() === 'identity';
++
++const getBodyLength = (headers: Headers) => {
++  if (!isIdentityEncoded(headers)) return undefined;
++  const rawLength = headers.get('Content-Length') ?? headers.get('X-Content-Length');
++  if (rawLength === null) return undefined;
++  const length = Number(rawLength);
++  if (!/^\d+$/.test(rawLength) || !Number.isSafeInteger(length)) {
++    throw new Error('Invalid archive download size');
++  }
++  return length;
++};
++
++const getRangeValidator = (headers: Headers) => {
++  const etag = headers.get('ETag');
++  if (etag !== null) {
++    return /^"[^"\s]*"$/.test(etag) ? { header: 'ETag', value: etag } : undefined;
++  }
++  const modified = headers.get('Last-Modified');
++  const date = headers.get('Date');
++  if (modified && date && Date.parse(date) - Date.parse(modified) >= 1000) {
++    return { header: 'Last-Modified', value: modified };
++  }
++  return undefined;
++};
++
++const archiveLock = 'readest-nas-downloads';
++const temporaryName = /^readest-nas-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.zip$/i;
++
++const leaseArchiveStorage = async (root: FileSystemDirectoryHandle) => {
++  const locks = globalThis.navigator?.locks;
++  if (!locks) return () => {};
++
++  const directory = root as FileSystemDirectoryHandle & AsyncIterable<[string, FileSystemHandle]>;
++  if (typeof directory[Symbol.asyncIterator] === 'function') {
++    await locks.request(archiveLock, { ifAvailable: true }, async (lock) => {
++      if (!lock) return;
++      for await (const [name, handle] of directory) {
++        if (handle.kind === 'file' && temporaryName.test(name)) {
++          await root.removeEntry(name).catch(() => undefined);
++        }
++      }
++    });
++  }
++
++  let unlock = () => {};
++  const lifetime = new Promise<void>((resolve) => { unlock = resolve; });
++  await new Promise<void>((resolve, reject) => {
++    void locks.request(archiveLock, { mode: 'shared' }, async () => {
++      resolve();
++      await lifetime;
++    }).catch(reject);
++  });
++  return unlock;
++};
++
++const createTemporaryArchive = async () => {
++  const storage = globalThis.navigator?.storage;
++  if (typeof storage?.getDirectory !== 'function') return undefined;
++
++  let release: (() => Promise<void>) | undefined;
++  try {
++    const root = await storage.getDirectory();
++    const unlock = await leaseArchiveStorage(root);
++    const name = `readest-nas-${crypto.randomUUID()}.zip`;
++    release = async () => {
++      try {
++        await root.removeEntry(name);
++      } catch (error) {
++        if (!(error instanceof DOMException) || error.name !== 'NotFoundError') throw error;
++      } finally {
++        unlock();
++      }
++    };
++    const handle = await root.getFileHandle(name, { create: true });
++    if (typeof handle.createWritable === 'function') {
++      return { handle, writable: await handle.createWritable(), release };
++    }
++  } catch (error) {
++    await release?.().catch(() => {});
++    if (
++      !(error instanceof DOMException) ||
++      (error.name !== 'NotSupportedError' && error.name !== 'SecurityError')
++    ) {
++      throw error;
++    }
++    return undefined;
++  }
++  await release?.();
++  return undefined;
++};
++
++const assertFullResponse = (response: Response) => {
++  if (response.status === 401 || response.status === 403) {
++    throw new Error(UploadFileError.Unauthorized);
++  }
++  if (response.status !== 200 || response.headers.has('Content-Range')) {
++    throw new Error(UploadFileError.DownloadFailed);
++  }
++};
++
++const writeResponse = async (
++  response: Response,
++  writable: FileSystemWritableFileStream,
++  start: number,
++  total: number | undefined,
++  onProgress?: ProgressHandler,
++) => {
++  if (!response.body) throw new Error(UploadFileError.DownloadFailed);
++
++  let received = start;
++  const reader = response.body.getReader();
++  const startedAt = performance.now();
++  try {
++    while (true) {
++      let chunk: ReadableStreamReadResult<Uint8Array<ArrayBuffer>>;
++      try {
++        chunk = await reader.read();
++      } catch (cause) {
++        return { received, interruption: new Error('Archive download was interrupted', { cause }) };
++      }
++      if (chunk.done) break;
++      const next = received + chunk.value.byteLength;
++      if (total !== undefined && next > total) throw new Error('Invalid archive download size');
++      await writable.write(chunk.value);
++      received = next;
++      onProgress?.({
++        progress: received,
++        total: total ?? 0,
++        transferSpeed: ((received - start) * 1000) / Math.max(1, performance.now() - startedAt),
++      });
++    }
++  } finally {
++    reader.releaseLock();
++  }
++  const interruption =
++    total !== undefined && received !== total
++      ? new Error('Incomplete archive download')
++      : undefined;
++  return { received, interruption };
++};
++
++export const downloadNasArchive = async (
++  url: string,
++  onProgress?: ProgressHandler,
++  headers?: Record<string, string>,
++): Promise<{ file: File; release: () => Promise<void> }> => {
++  const filename = getURLFilename(new URL(url, globalThis.location?.href).href);
++  const archive = await createTemporaryArchive();
++  if (!archive) {
++    const { blob, headers: rawResponseHeaders } = await webDownload(url, onProgress, headers);
++    const responseHeaders = new Headers(rawResponseHeaders);
++    const total = getBodyLength(responseHeaders);
++    if (responseHeaders.has('Content-Range') || (total !== undefined && blob.size !== total)) {
++      throw new Error('Incomplete archive download');
++    }
++    return {
++      file: new File([blob], filename, { type: 'application/zip' }),
++      release: async () => {},
++    };
++  }
++
++  const { handle, writable, release } = archive;
++  const request = new AbortController();
++  try {
++    const initial = await fetch(url, { signal: request.signal, headers });
++    assertFullResponse(initial);
++    const total = getBodyLength(initial.headers);
++    const { received, interruption } = await writeResponse(initial, writable, 0, total, onProgress);
++
++    if (interruption) {
++      const validator = getRangeValidator(initial.headers);
++      if (total === undefined || received >= total || !validator) throw interruption;
++
++      const rangeHeaders = new Headers(headers);
++      rangeHeaders.set('Range', `bytes=${received}-`);
++      rangeHeaders.set('If-Range', validator.value);
++      const resumed = await fetch(url, {
++        cache: 'no-store',
++        signal: request.signal,
++        headers: rangeHeaders,
++      });
++      let rest;
++      if (resumed.status === 206) {
++        const range = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(
++          resumed.headers.get('Content-Range') ?? '',
++        );
++        const length = getBodyLength(resumed.headers);
++        if (
++          !range ||
++          Number(range[1]) !== received ||
++          Number(range[2]) !== total - 1 ||
++          Number(range[3]) !== total ||
++          resumed.headers.get(validator.header) !== validator.value ||
++          resumed.url !== initial.url ||
++          !isIdentityEncoded(resumed.headers) ||
++          resumed.headers.get('Content-Type')?.toLowerCase().startsWith('multipart/byteranges') ||
++          (length !== undefined && length !== total - received)
++        ) {
++          throw new Error('Invalid archive download range');
++        }
++        rest = await writeResponse(resumed, writable, received, total, onProgress);
++      } else {
++        assertFullResponse(resumed);
++        await writable.truncate(0);
++        await writable.seek(0);
++        rest = await writeResponse(
++          resumed,
++          writable,
++          0,
++          getBodyLength(resumed.headers),
++          onProgress,
++        );
++      }
++      if (rest.interruption) throw rest.interruption;
++    }
++
++    await writable.close();
++    const file = await handle.getFile();
++    return { file: new File([file], filename, { type: 'application/zip' }), release };
++  } catch (error) {
++    request.abort();
++    await writable.abort().catch(() => {});
++    await release().catch(() => {});
++    throw error;
++  }
++};
+--- /dev/null
++++ b/apps/readest-app/src/services/opds/nasArchivePreview.ts
+@@ -0,0 +1,23 @@
++import type { Book } from '@/types/book';
++import { md5 } from '@/utils/md5';
++import { getURLFilename } from '@/utils/path';
++
++const previews = new Map<string, Book>();
++
++export const openNasArchivePreview = (url: string, title?: string, author?: string) => {
++  const book: Book = {
++    hash: md5(`readest-nas-preview:${url}`),
++    format: 'CBZ',
++    title: title || getURLFilename(url),
++    author: author || '',
++    url,
++    createdAt: Date.now(),
++    updatedAt: Date.now(),
++  };
++  previews.set(book.hash, book);
++  return book;
++};
++
++export const getNasArchivePreview = (hash: string) => previews.get(hash);
++
++export const closeNasArchivePreview = (hash: string) => previews.delete(hash);
+--- a/apps/readest-app/src/hooks/useSync.ts
++++ b/apps/readest-app/src/hooks/useSync.ts
+@@ -15,6 +15,7 @@
+ import { Book, BookConfig, BookDataRecord, BookNote } from '@/types/book';
+ import { navigateToLogin } from '@/utils/nav';
+ import { useReaderStore } from '@/store/readerStore';
++import { getNasArchivePreview } from '@/services/opds/nasArchivePreview';
+ 
+ const transformsFromDB = {
+   books: transformBookFromDB,
+@@ -353,6 +354,7 @@
+ 
+   const syncConfigs = useCallback(
+     async (bookConfigs?: BookConfig[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
++      if (bookId && getNasArchivePreview(bookId)) return;
+       if (!bookId && !lastSyncedAtInited) return;
+       if (!isSyncCategoryEnabled('progress')) return;
+       let writtenConfigs: BookConfig[] | undefined;
+@@ -383,6 +385,7 @@
+ 
+   const syncNotes = useCallback(
+     async (bookNotes?: BookNote[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
++      if (bookId && getNasArchivePreview(bookId)) return;
+       if (!lastSyncedAtInited) return;
+       if (!isSyncCategoryEnabled('note')) return;
+       let pushed: boolean | undefined;
+--- a/apps/readest-app/src/store/bookDataStore.ts
++++ b/apps/readest-app/src/store/bookDataStore.ts
+@@ -4,6 +4,7 @@
+ import { EnvConfigType } from '@/services/environment';
+ import { BookDoc } from '@/libs/document';
+ import { useLibraryStore } from './libraryStore';
++import { getNasArchivePreview } from '@/services/opds/nasArchivePreview';
+ 
+ // Throttle library.json writes triggered by per-book saveConfig.
+ //
+@@ -150,6 +151,11 @@
+     const appService = await envConfig.getAppService();
+     const { library, hashIndex, setLibrary } = useLibraryStore.getState();
+     const hash = bookKey.split('-')[0]!;
++    const preview = getNasArchivePreview(hash);
++    if (preview) {
++      await appService.saveBookConfig(preview, config, settings);
++      return;
++    }
+     const idx = hashIndex.get(hash);
+     if (idx === undefined) return;
+ 
+--- a/apps/readest-app/src/store/libraryStore.ts
++++ b/apps/readest-app/src/store/libraryStore.ts
+@@ -4,6 +4,7 @@
+ import { BOOK_UNGROUPED_NAME } from '@/services/constants';
+ import { md5Fingerprint } from '@/utils/md5';
+ import { isMainAppWindow } from '@/utils/window';
++import { getNasArchivePreview } from '@/services/opds/nasArchivePreview';
+ 
+ interface LibraryState {
+   library: Book[]; // might contain deleted books
+@@ -89,7 +90,7 @@
+   getBookByHash: (hash: string) => {
+     const { library, hashIndex } = get();
+     const idx = hashIndex.get(hash);
+-    return idx !== undefined ? library[idx] : undefined;
++    return idx !== undefined ? library[idx] : getNasArchivePreview(hash);
+   },
+ 
+   setCurrentBookshelf: (bookshelf: Book[]) => {
+--- a/apps/readest-app/src/store/readerStore.ts
++++ b/apps/readest-app/src/store/readerStore.ts
+@@ -21,6 +21,7 @@
+   parsePseStreamFileName,
+ } from '@/services/opds/pseStream';
+ import type { FileSystem } from '@/types/system';
++import { closeNasArchivePreview } from '@/services/opds/nasArchivePreview';
+ import { isFeedBookUrl, parseFeedBookUrl } from '@/services/rss/feedBookUrl';
+ import { openFeedBookDoc } from '@/services/rss/feedReader';
+ import { computeBookNav, hydrateBookNav, isBookNavCacheCurrent, updateToc } from '@/services/nav';
+@@ -166,7 +167,15 @@
+     const id = key.split('-')[0]!;
+     if (Object.keys(get().viewStates).some((k) => k.split('-')[0] === id)) return;
+     const book = useLibraryStore.getState().getBookByHash(id);
+-    if (book && isAbsEbook(book)) useBookDataStore.getState().clearBookData(id);
++    if (closeNasArchivePreview(id)) {
++      const previewFile = useBookDataStore.getState().getBookData(id)?.file;
++      if (previewFile && 'close' in previewFile && typeof previewFile.close === 'function') {
++        void previewFile.close();
++      }
++      useBookDataStore.getState().clearBookData(id);
++    } else if (book && isAbsEbook(book)) {
++      useBookDataStore.getState().clearBookData(id);
++    }
+   },
+   getViewState: (key: string) => get().viewStates[key] || null,
+   // Closed books keep their keys but drop their view states; failed ones load again.
+--- a/apps/readest-app/src/app/reader/hooks/useFileSync.ts
++++ b/apps/readest-app/src/app/reader/hooks/useFileSync.ts
+@@ -5,6 +5,7 @@
+ import { useReaderStore } from '@/store/readerStore';
+ import { useBookProgress } from '@/store/readerProgressStore';
+ import { useSettingsStore } from '@/store/settingsStore';
++import { getNasArchivePreview } from '@/services/opds/nasArchivePreview';
+ import { useQuotaStats } from '@/hooks/useQuotaStats';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { debounce } from '@/utils/debounce';
+@@ -123,12 +124,13 @@
+   const progress = useBookProgress(bookKey);
+ 
+   const { userProfilePlan } = useQuotaStats();
++  const localPreview = Boolean(getNasArchivePreview(bookKey.split('-')[0]!));
+   // Every enabled third-party backend syncs this book in parallel (#5062);
+   // Readest Cloud's native progress sync is useProgressSync's job, not this
+   // hook's, and runs independently.
+   const activeKinds = useMemo(
+-    () => getActiveFileSyncBackends(settings, userProfilePlan ?? 'free'),
+-    [settings, userProfilePlan],
++    () => (localPreview ? [] : getActiveFileSyncBackends(settings, userProfilePlan ?? 'free')),
++    [localPreview, settings, userProfilePlan],
+   );
+ 
+   /** Flips true on the first local change after a push, false right before each push. */
+@@ -280,7 +282,7 @@
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [engineKey, appService, envConfig]);
+ 
+-  const isReady = engines.length > 0;
++  const isReady = !localPreview && engines.length > 0;
+ 
+   /**
+    * Notify (once) that a backend's session expired so the user knows to
+--- a/apps/readest-app/src/app/reader/hooks/useKOSync.ts
++++ b/apps/readest-app/src/app/reader/hooks/useKOSync.ts
+@@ -1,4 +1,5 @@
+ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
++import { getNasArchivePreview } from '@/services/opds/nasArchivePreview';
+ import { useEnv } from '@/context/EnvContext';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { useReaderStore } from '@/store/readerStore';
+@@ -95,6 +96,7 @@
+   const _ = useTranslation();
+   const { appService } = useEnv();
+   const { settings } = useSettingsStore();
++  const localPreview = Boolean(getNasArchivePreview(bookKey.split('-')[0]!));
+   // Per-field selectors — methods are stable refs, so no subscription churn.
+   const getProgress = useReaderStore((s) => s.getProgress);
+   const getView = useReaderStore((s) => s.getView);
+@@ -126,7 +128,7 @@
+ 
+   useEffect(() => {
+     const config = provider.selectConfig(settings);
+-    if (!config || (provider.createClient && !appService)) {
++    if (localPreview || !config || (provider.createClient && !appService)) {
+       setKOSyncClient(null);
+       return;
+     }
+@@ -135,7 +137,7 @@
+       : new KOSyncClient({ ...config });
+     setKOSyncClient(client);
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+-  }, [settings, provider, checksumMethod, !!appService]);
++  }, [localPreview, settings, provider, checksumMethod, !!appService]);
+ 
+   useEffect(() => {
+     if (previousDocumentDigest.current === documentDigest) return;
+--- a/apps/readest-app/src/services/webAppService.ts
++++ b/apps/readest-app/src/services/webAppService.ts
+@@ -5,6 +5,7 @@
+ import { isSafariBrowser } from '@/utils/ua';
+ import { getPathFilename, getURLFilename } from '@/utils/path';
+ import { RemoteFile } from '@/utils/file';
++import { createNasArchiveFetcher, isSameOriginNasArchiveURL } from '@/utils/nasBooks';
+ import { detectViewTransitionGroup, detectViewTransitionsAPI } from '@/utils/viewTransition';
+ import { isPWA } from './environment';
+ import { BaseAppService } from './appService';
+@@ -56,6 +57,20 @@
+   });
+ }
+ 
++type StoredFileContent = string | ArrayBuffer | Blob;
++
++const readStoredFile = async (path: string): Promise<StoredFileContent> => {
++  const db = await openIndexedDB();
++  return new Promise((resolve, reject) => {
++    const request = db.transaction('files', 'readonly').objectStore('files').get(path);
++    request.onsuccess = () => {
++      if (request.result) resolve(request.result.content);
++      else reject(new Error(`File not found: ${path}`));
++    };
++    request.onerror = () => reject(request.error);
++  });
++};
++
+ const indexedDBFileSystem: FileSystem = {
+   resolvePath,
+   async getPrefix(base: BaseDir) {
+@@ -84,15 +99,17 @@
+   },
+   async openFile(path: string, base: BaseDir, filename?: string, fetcher?: typeof fetch) {
+     if (isValidURL(path)) {
++      const rangeFetcher = isSameOriginNasArchiveURL(path) ? createNasArchiveFetcher() : fetcher;
+       return await new RemoteFile(
+         path,
+         filename || getURLFilename(path),
+         '',
+         Date.now(),
+-        fetcher,
++        rangeFetcher,
+       ).open();
+     } else {
+-      const content = await this.readFile(path, base, 'binary');
++      const { fp } = this.resolvePath(path, base);
++      const content = await readStoredFile(fp);
+       return new File([content], filename || getPathFilename(path));
+     }
+   },
+@@ -110,70 +127,47 @@
+         const data = getRequest.result;
+         if (data) {
+           store.put({ path: dstFp, content: data.content });
+-          resolve();
+         } else {
+           reject(new Error(`File not found: ${srcFp}`));
+         }
+       };
+ 
+       getRequest.onerror = () => reject(getRequest.error);
++      transaction.oncomplete = () => resolve();
++      transaction.onabort = () => reject(transaction.error ?? new Error('File copy aborted'));
+     });
+   },
+   async readFile(path: string, base: BaseDir, mode: 'text' | 'binary') {
+     const { fp } = this.resolvePath(path, base);
+-    const db = await openIndexedDB();
+-
+-    return new Promise<string | ArrayBuffer>((resolve, reject) => {
+-      const transaction = db.transaction('files', 'readonly');
+-      const store = transaction.objectStore('files');
+-      const request = store.get(fp);
+-
+-      request.onsuccess = async () => {
+-        if (request.result) {
+-          const content = request.result.content;
+-          if (mode === 'text') {
+-            if (content instanceof Blob) {
+-              resolve(await content.text());
+-            } else if (content instanceof ArrayBuffer) {
+-              resolve(new TextDecoder().decode(content));
+-            } else {
+-              resolve(content);
+-            }
+-          } else {
+-            if (content instanceof Blob) {
+-              const arrayBuffer = await content.arrayBuffer();
+-              resolve(arrayBuffer);
+-            } else if (content instanceof ArrayBuffer) {
+-              resolve(content);
+-            } else if (typeof content === 'string') {
+-              resolve(new TextEncoder().encode(content).buffer as ArrayBuffer);
+-            } else {
+-              reject(new Error('Unsupported content type in IndexedDB'));
+-            }
+-          }
+-        } else {
+-          reject(new Error(`File not found: ${fp}`));
+-        }
+-      };
+-
+-      request.onerror = () => reject(request.error);
+-    });
++    const content = await readStoredFile(fp);
++    if (mode === 'text') {
++      if (content instanceof Blob) return content.text();
++      if (content instanceof ArrayBuffer) return new TextDecoder().decode(content);
++      return content;
++    }
++    if (content instanceof Blob) return content.arrayBuffer();
++    if (content instanceof ArrayBuffer) return content;
++    return new TextEncoder().encode(content).buffer;
+   },
+   async writeFile(path: string, base: BaseDir, content: string | ArrayBuffer | File) {
+     const { fp } = this.resolvePath(path, base);
+     const db = await openIndexedDB();
+-
+-    if (content instanceof File) {
+-      content = await content.arrayBuffer();
+-    }
++    let stored: StoredFileContent = content;
++    if (content instanceof RemoteFile) {
++      stored = await content.arrayBuffer();
++    } else if (content instanceof File) {
++      // A selected or temporary File may still reference its original path in IndexedDB.
++      stored = await new Response(content.stream()).blob();
++    }
++
+     return new Promise<void>((resolve, reject) => {
+       const transaction = db.transaction('files', 'readwrite');
+       const store = transaction.objectStore('files');
+ 
+-      store.put({ path: fp, content });
++      store.put({ path: fp, content: stored });
+ 
+       transaction.oncomplete = () => resolve();
+-      transaction.onerror = () => reject(transaction.error);
++      transaction.onabort = () => reject(transaction.error ?? new Error('File write aborted'));
+     });
+   },
+   async removeFile(path: string, base: BaseDir) {
+--- a/apps/readest-app/src/sw.ts
++++ b/apps/readest-app/src/sw.ts
+@@ -1,6 +1,7 @@
+ import { PAGES_CACHE_NAME } from '@serwist/next/worker';
+ import type { PrecacheEntry, SerwistGlobalConfig } from 'serwist';
+ import { NetworkFirst, CacheFirst, ExpirationPlugin, Serwist } from 'serwist';
++import { isNasArchiveTransfer } from '@/utils/nasBooks';
+ 
+ declare global {
+   interface WorkerGlobalScope extends SerwistGlobalConfig {
+@@ -109,7 +110,7 @@
+     // Other external resources
+     {
+       matcher: ({ url }) => {
+-        if (url.pathname.startsWith('/api/')) {
++        if (url.pathname.startsWith('/api/') || isNasArchiveTransfer(url, self.location.origin)) {
+           return false;
+         }
+         return /^https?.*/.test(url.href);
+@@ -151,7 +152,10 @@
+       // copy in the general cache could come back into `pages` on a slow network.
+       const general = await caches.open('offline-cache');
+       for (const request of await general.keys()) {
+-        if (isAppPage(new URL(request.url))) await general.delete(request);
++        const url = new URL(request.url);
++        if (isAppPage(url) || isNasArchiveTransfer(url, self.location.origin)) {
++          await general.delete(request);
++        }
+       }
+       // The visit that brought this worker saved its page just before the worker
+       // took over. Save again from this build the pages the open windows loaded,
+--- /dev/null
++++ b/apps/readest-app/src/utils/nasBooks.ts
+@@ -0,0 +1,62 @@
++export const isNasBooksURL = (url: URL, origin: string) =>
++  url.origin === origin && url.pathname.startsWith('/nas-books/');
++
++export const isNasArchiveTransfer = (url: URL, origin: string) =>
++  isNasBooksURL(url, origin) &&
++  /\.(zip|cbz)$/i.test(url.pathname) &&
++  url.searchParams.has('dl') &&
++  !url.searchParams.has('th');
++
++export const isSameOriginNasArchiveURL = (url: string): boolean => {
++  if (typeof window === 'undefined') return false;
++
++  try {
++    return isNasArchiveTransfer(new URL(url), window.location.origin);
++  } catch {
++    return false;
++  }
++};
++
++export function createNasArchiveFetcher(): typeof fetch {
++  let version: string | null = null;
++  let size: number | null = null;
++
++  return async (input, init) => {
++    const headers = new Headers(init?.headers);
++    const range = /^bytes=(\d+)-(\d+)$/.exec(headers.get('Range') ?? '');
++    if (range && version) headers.set('If-Range', version);
++    const response = await fetch(input, { ...init, headers, cache: 'no-store', redirect: 'error' });
++    const lastModified = response.headers.get('Last-Modified');
++    const length = Number(response.headers.get('Content-Length') ?? NaN);
++
++    if (range) {
++      const received = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(
++        response.headers.get('Content-Range') ?? '',
++      );
++      const [, start, end, total] = received?.map(Number) ?? [];
++      if (
++        response.status !== 206 ||
++        start !== Number(range[1]) ||
++        total === undefined ||
++        !Number.isSafeInteger(total) ||
++        total <= 0 ||
++        end !== Math.min(Number(range[2]), total - 1) ||
++        length !== end - start + 1 ||
++        (size !== null && size !== total) ||
++        (version !== null && version !== lastModified)
++      ) {
++        await response.body?.cancel().catch(() => undefined);
++        throw new Error('The NAS did not return the requested range of this archive');
++      }
++      size = total;
++    } else {
++      if (!response.ok || !Number.isSafeInteger(length) || length <= 0) {
++        throw new Error('The NAS did not return the size of this archive');
++      }
++      size = length;
++    }
++
++    version = lastModified;
++    return response;
++  };
++}
