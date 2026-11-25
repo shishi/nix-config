@@ -1,7 +1,9 @@
 { pkgs, ... }:
 let
   bookDirectory = "/mnt/mars/shishi/book";
-  copyparty = pkgs.copyparty.override { withFastThumbnails = true; };
+  copyparty = (pkgs.copyparty.override { withFastThumbnails = true; }).overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ../../patches/copyparty-zip-covers.patch ];
+  });
   configuration = pkgs.writeText "readest-library.conf" ''
     [global]
       name: NAS 本棚
@@ -10,6 +12,7 @@ let
       rp-loc: /nas-books
       rproxy: 1
       hist: /tmp/readest-thumbnails
+      th-pil-add: zip
       th-vips-add: pdf
       no-snap
       no-readme

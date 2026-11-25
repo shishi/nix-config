@@ -94,6 +94,9 @@ Web 版は起動のたびにトークンの更新を試み、API には手元に
 
 本棚の取り込みメニューから Online Library を開き、Readest の公開元 URL に
 `/nas-books/?opds` を付けてカタログを登録します。
+NAS 本棚の「詳細」を選ぶと、フォルダー名とファイル名を 1 項目ずつ横幅を使って表示します。
+長い名前は折り返し、画面に余裕があればファイルの更新日も表示します。
+「グリッド」で表紙を並べる表示に切り替えられます。ブラウザーは選んだ表示を保存します。
 フォルダーを開いて本を選び、Download を押すと通常のライブラリーへ取り込みます。
 Settings → Integrations の Readest Cloud と、Books・Reading progress・Annotations の同期を有効にします。
 この構成での接続先はセルフホストの同期用バックエンドです。
@@ -109,7 +112,8 @@ Settings → Integrations の Readest Cloud と、Books・Reading progress・Ann
 一覧は開いたフォルダーの項目から生成し、サムネイルは画像の要求時に生成します。
 サムネイルのキャッシュはサービス専用の一時領域に保存し、NAS 原本へは書き込みません。
 キャッシュを削除した場合は、次の画像要求時に再生成します。
-EPUB・CBZ の表紙抽出には Pillow、PDF の先頭ページの画像化には pyvips と Poppler 対応の libvips を使います。
+EPUB・CBZ と、JPEG や PNG などを含む ZIP の表紙には Pillow を使います。
+PDF の先頭ページの画像化には pyvips と Poppler 対応の libvips を使います。
 全階層検索は提供しません。
 OPDS 一覧にはページングがなく、一つのフォルダーに項目が集中すると表示に時間がかかります。
 NAS にアクセスできない間も、Readest に保存済みの本は通常どおり利用できます。
