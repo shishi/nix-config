@@ -37,6 +37,7 @@ let
     patches = [
       ../../patches/readest-docker-service-worker.patch
       ../../patches/readest-pwa-offline-page.patch
+      ../../patches/readest-nas-opds-same-origin.patch
       ../../patches/readest-pwa-navigation-cache.patch
       ../../patches/readest-pwa-resave-reader.patch
       ../../patches/readest-tts-android-locale.patch
