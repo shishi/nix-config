@@ -22,10 +22,10 @@ index 7bf05b6..3f9387a 100644
    "Enable a dictionary in Settings → Language → Dictionaries.": "設定 → 言語 → 辞書 で辞書を有効にしてください。",
 diff --git a/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx b/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx
 new file mode 100644
-index 0000000..f52f3c3
+index 0000000..048e9d9
 --- /dev/null
 +++ b/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,88 @@
 +import { afterEach, expect, it, vi } from 'vitest';
 +import { cleanup, render, screen } from '@testing-library/react';
 +import type { Book } from '@/types/book';
@@ -66,7 +66,7 @@ index 0000000..f52f3c3
 +
 +afterEach(cleanup);
 +
-+it('shows streaming, download progress, and offline availability on the NAS cover', () => {
++it('shows a NAS cover overlay until the download finishes', () => {
 +  const { rerender } = render(<BookItem {...props} book={book} />);
 +  expect(screen.getByRole('img', { name: 'Streaming' })).toBeTruthy();
 +
@@ -78,7 +78,8 @@ index 0000000..f52f3c3
 +
 +  rerender(<BookItem {...props} book={{ ...book, downloadedAt: 2 }} />);
 +  expect(screen.queryByRole('progressbar')).toBeNull();
-+  expect(screen.getByRole('img', { name: 'Available Offline' })).toBeTruthy();
++  expect(screen.queryByRole('img', { name: 'Available Offline' })).toBeNull();
++  expect(screen.queryByRole('img', { name: 'Streaming' })).toBeNull();
 +});
 +
 +it('keeps the book title as its button name and describes availability when focused', () => {
@@ -189,7 +190,7 @@ index 124d4bc..90d66ad 100644
      // configs/notes have no upload concept; count every live (non-deleted) record.
      const records: BookDataRecord[] = [
 diff --git a/apps/readest-app/src/app/library/components/BookItem.tsx b/apps/readest-app/src/app/library/components/BookItem.tsx
-index 5c3d7d6..60bea8a 100644
+index 5c3d7d6..c60624e 100644
 --- a/apps/readest-app/src/app/library/components/BookItem.tsx
 +++ b/apps/readest-app/src/app/library/components/BookItem.tsx
 @@ -1,6 +1,11 @@
@@ -221,17 +222,15 @@ index 5c3d7d6..60bea8a 100644
    handleBookUpload,
    handleBookDownload,
    showBookDetailsModal,
-@@ -100,6 +107,9 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -100,6 +107,7 @@ const BookItem: React.FC<BookItemProps> = ({
    // entry is removed once the transfer settles, including at 100%.
    const isTransferring = transferProgress !== null;
    const isIndeterminate = transferProgress === INDETERMINATE_PROGRESS;
 +  const isNasBook = isNasArchiveBook(book);
-+  const nasAvailability = book.downloadedAt ? _('Available Offline') : _('Streaming');
-+  const NasAvailabilityIcon = book.downloadedAt ? MdOutlineOfflinePin : MdOutlineCloud;
  
    // ABS books track progress in seconds, not pages, so the row shows a
    // duration/remaining-time label instead of ReadingProgress's page percent:
-@@ -163,6 +173,7 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -163,6 +171,7 @@ const BookItem: React.FC<BookItemProps> = ({
            // art — and has no shadows, so the scrim becomes a solid base-100
            // panel with a 1px base-content border and ink-colored content.
            <div
@@ -239,25 +238,25 @@ index 5c3d7d6..60bea8a 100644
              className='absolute inset-0 flex items-center justify-center bg-black/40 eink:border eink:border-base-content eink:bg-base-100'
              role='progressbar'
              aria-label={_('Downloading {{title}}', { title: book.title })}
-@@ -179,6 +190,17 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -179,6 +188,17 @@ const BookItem: React.FC<BookItemProps> = ({
              )}
            </div>
          )}
-+        {isNasBook && !isTransferring && (
++        {isNasBook && !book.downloadedAt && !isTransferring && (
 +          <span
 +            id={availabilityDescriptionId}
 +            className='eink-bordered bg-base-100/90 text-base-content pointer-events-none absolute start-1 top-1 rounded-sm p-0.5 shadow-sm'
 +            role='img'
-+            aria-label={nasAvailability}
-+            title={nasAvailability}
++            aria-label={_('Streaming')}
++            title={_('Streaming')}
 +          >
-+            <NasAvailabilityIcon size={iconSize15} aria-hidden='true' />
++            <MdOutlineCloud size={iconSize15} aria-hidden='true' />
 +          </span>
 +        )}
          {seriesIndex !== undefined && (
            <span className='eink-bordered bg-base-100/90 text-base-content absolute end-1 top-1 rounded-sm px-1 text-[10px] font-semibold leading-4 shadow-sm'>
              #{seriesIndex}
-@@ -330,7 +352,7 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -330,7 +350,7 @@ const BookItem: React.FC<BookItemProps> = ({
                  // would render forever and Upload would always fail.
                  !isFeedBook(book) &&
                  !isAudiobook(book) &&
@@ -267,7 +266,7 @@ index 5c3d7d6..60bea8a 100644
                    <button
                      aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}
 diff --git a/apps/readest-app/src/app/library/components/BookshelfItem.tsx b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
-index c91ba26..044e7d8 100644
+index c91ba26..1b99ff6 100644
 --- a/apps/readest-app/src/app/library/components/BookshelfItem.tsx
 +++ b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
 @@ -1,5 +1,5 @@
@@ -285,17 +284,19 @@ index c91ba26..044e7d8 100644
  import { throttle } from '@/utils/throttle';
  import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
  import { FILE_REVEAL_LABELS, FILE_REVEAL_PLATFORMS } from '@/utils/os';
-@@ -134,6 +135,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+@@ -134,6 +135,11 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
    const { appService } = useEnv();
    const { settings } = useSettingsStore();
    const { openBook } = useOpenBook({ setLoading, handleBookDownload });
 +  const coverDescriptionId = useId();
 +  const availabilityDescriptionId =
-+    'format' in item && isNasArchiveBook(item) ? coverDescriptionId : undefined;
++    'format' in item && isNasArchiveBook(item) && (!item.downloadedAt || transferProgress !== null)
++      ? coverDescriptionId
++      : undefined;
  
    const showBookDetailsModal = useCallback(async (book: Book) => {
      handleShowDetailsBook(book);
-@@ -470,6 +474,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+@@ -470,6 +476,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
          )}
          role='button'
          tabIndex={0}
@@ -303,7 +304,7 @@ index c91ba26..044e7d8 100644
          aria-label={
            'format' in item
              ? [
-@@ -501,6 +506,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+@@ -501,6 +508,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
                isSelectMode={isSelectMode}
                bookSelected={itemSelected}
                transferProgress={transferProgress}
@@ -312,7 +313,7 @@ index c91ba26..044e7d8 100644
                handleBookDownload={handleBookDownload}
                showBookDetailsModal={showBookDetailsModal}
 diff --git a/apps/readest-app/src/app/library/components/RecentShelf.tsx b/apps/readest-app/src/app/library/components/RecentShelf.tsx
-index a2da969..8df525d 100644
+index a2da969..9824e0c 100644
 --- a/apps/readest-app/src/app/library/components/RecentShelf.tsx
 +++ b/apps/readest-app/src/app/library/components/RecentShelf.tsx
 @@ -1,10 +1,11 @@
@@ -328,17 +329,20 @@ index a2da969..8df525d 100644
  import BookItem from './BookItem';
  
  /**
-@@ -73,6 +74,9 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
+@@ -73,6 +74,12 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
    showTimeRemaining,
    transferProgress,
  }) => {
 +  const coverDescriptionId = useId();
-+  const availabilityDescriptionId = isNasArchiveBook(book) ? coverDescriptionId : undefined;
++  const availabilityDescriptionId =
++    isNasArchiveBook(book) && (!book.downloadedAt || transferProgress !== null)
++      ? coverDescriptionId
++      : undefined;
 +
    // Same select vocabulary as the grid (`BookshelfItem`): long-press enters
    // select mode and selects; while in select mode a tap toggles instead of
    // opening the book.
-@@ -120,6 +124,7 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
+@@ -120,6 +127,7 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
          role='button'
          tabIndex={0}
          aria-label={book.title}
@@ -346,7 +350,7 @@ index a2da969..8df525d 100644
          style={{ transition: 'transform 0.2s', WebkitTouchCallout: 'none' }}
          onKeyDown={handleKeyDown}
          {...handlers}
-@@ -132,6 +137,7 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
+@@ -132,6 +140,7 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
              isSelectMode={isSelectMode}
              bookSelected={bookSelected}
              transferProgress={transferProgress}
