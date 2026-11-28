@@ -1,10 +1,9 @@
 diff --git a/apps/readest-app/src/__tests__/context/auth-context-startup-session.test.tsx b/apps/readest-app/src/__tests__/context/auth-context-startup-session.test.tsx
 new file mode 100644
-index 00000000..5396abdb
+index 00000000..aefde6b4
 --- /dev/null
 +++ b/apps/readest-app/src/__tests__/context/auth-context-startup-session.test.tsx
-@@ -0,0 +1,189 @@
-+// @vitest-environment happy-dom
+@@ -0,0 +1,188 @@
 +import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 +import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 +import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

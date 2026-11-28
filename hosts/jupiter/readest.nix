@@ -51,6 +51,7 @@ let
       ../../patches/readest-library-long-press.patch
       ../../patches/readest-nas-history-sync.patch
       ../../patches/readest-nas-offline.patch
+      ../../patches/readest-quote-card-test.patch
     ];
   };
   webImage = "readest-local:${builtins.baseNameOf webBuildSource}";
