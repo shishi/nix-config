@@ -1,0 +1,1058 @@
+diff --git a/apps/readest-app/public/locales/ja/translation.json b/apps/readest-app/public/locales/ja/translation.json
+index 7bf05b6..3f9387a 100644
+--- a/apps/readest-app/public/locales/ja/translation.json
++++ b/apps/readest-app/public/locales/ja/translation.json
+@@ -669,7 +669,7 @@
+   "Sample": "サンプル",
+   "Download": "ダウンロード",
+   "Open & Read": "開いて読む",
+-  "Read Online": "ダウンロードせずに読む",
++  "Read Online": "オンラインで読む",
+   "Tags": "タグ",
+   "Tag": "タグ",
+   "First": "最初",
+@@ -1130,7 +1130,7 @@
+   "{{count}} failed_other": "{{count}}件失敗",
+   "(none)": "（なし）",
+   "Identifiers": "識別子",
+-  "Read (Stream)": "読む（ストリーム）",
++  "Read (Stream)": "ストリーミングで読む",
+   "Failed to start stream": "ストリームの開始に失敗しました",
+   "No dictionaries enabled": "有効な辞書がありません",
+   "Enable a dictionary in Settings → Language → Dictionaries.": "設定 → 言語 → 辞書 で辞書を有効にしてください。",
+diff --git a/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx b/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx
+new file mode 100644
+index 0000000..f52f3c3
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx
+@@ -0,0 +1,87 @@
++import { afterEach, expect, it, vi } from 'vitest';
++import { cleanup, render, screen } from '@testing-library/react';
++import type { Book } from '@/types/book';
++import BookItem from '@/app/library/components/BookItem';
++import RecentShelf from '@/app/library/components/RecentShelf';
++
++vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
++vi.mock('@/context/EnvContext', () => ({ useEnv: () => ({ appService: null }) }));
++vi.mock('@/context/AuthContext', () => ({ useAuth: () => ({ user: null }) }));
++vi.mock('@/hooks/useTranslation', () => ({
++  useTranslation: () => (text: string, values?: Record<string, unknown>) =>
++    text.replace(/\{\{(\w+)\}\}/g, (_, key: string) => String(values?.[key] ?? '')),
++}));
++vi.mock('@/hooks/useResponsiveSize', () => ({ useResponsiveSize: (size: number) => size }));
++vi.mock('@/hooks/useMedianPageDurationSecs', () => ({ useMedianPageDurationSecs: () => undefined }));
++vi.mock('@/components/BookCover', () => ({ default: () => null }));
++
++const book: Book = {
++  hash: 'nas-comic',
++  title: 'NAS Comic',
++  author: '',
++  format: 'CBZ',
++  url: `${window.location.origin}/nas-books/comic.cbz?dl`,
++  createdAt: 1,
++  updatedAt: 1,
++};
++const props = {
++  mode: 'grid' as const,
++  coverFit: 'crop' as const,
++  isSelectMode: false,
++  bookSelected: false,
++  transferProgress: null,
++  handleBookUpload: vi.fn(),
++  handleBookDownload: vi.fn(),
++  showBookDetailsModal: vi.fn(),
++  showTimeRemaining: false,
++};
++
++afterEach(cleanup);
++
++it('shows streaming, download progress, and offline availability on the NAS cover', () => {
++  const { rerender } = render(<BookItem {...props} book={book} />);
++  expect(screen.getByRole('img', { name: 'Streaming' })).toBeTruthy();
++
++  rerender(<BookItem {...props} book={book} transferProgress={48} />);
++  expect(screen.queryByRole('img', { name: 'Streaming' })).toBeNull();
++  expect(
++    screen.getByRole('progressbar', { name: 'Downloading NAS Comic' }).getAttribute('aria-valuenow'),
++  ).toBe('48');
++
++  rerender(<BookItem {...props} book={{ ...book, downloadedAt: 2 }} />);
++  expect(screen.queryByRole('progressbar')).toBeNull();
++  expect(screen.getByRole('img', { name: 'Available Offline' })).toBeTruthy();
++});
++
++it('keeps the book title as its button name and describes availability when focused', () => {
++  vi.stubGlobal(
++    'ResizeObserver',
++    class {
++      observe() {}
++      disconnect() {}
++    },
++  );
++  try {
++    render(
++      <RecentShelf
++        books={[book]}
++        coverFit='crop'
++        autoColumns
++        fixedColumns={6}
++        isSelectMode={false}
++        selectedBooks={new Set()}
++        onOpenBook={vi.fn()}
++        toggleSelection={vi.fn()}
++        handleSetSelectMode={vi.fn()}
++        handleBookUpload={vi.fn()}
++        handleBookDownload={vi.fn()}
++        showBookDetailsModal={vi.fn()}
++        showTimeRemaining={false}
++        transferProgress={{}}
++      />,
++    );
++    expect(screen.getByRole('button', { name: 'NAS Comic', description: 'Streaming' })).toBeTruthy();
++  } finally {
++    vi.unstubAllGlobals();
++  }
++});
+diff --git a/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx b/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
+index bef6ad7..30d0439 100644
+--- a/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
++++ b/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
+@@ -104,7 +104,7 @@ describe('PublicationView', () => {
+       </DropdownProvider>,
+     );
+ 
+-    fireEvent.click(screen.getByRole('button', { name: 'Read Online' }));
++    fireEvent.click(screen.getByRole('button', { name: 'Read (Stream)' }));
+ 
+     await waitFor(() => expect(onReadArchive).toHaveBeenCalledWith(window.location.origin + href));
+     expect(onDownload).not.toHaveBeenCalled();
+diff --git a/apps/readest-app/src/__tests__/hooks/useSync.test.ts b/apps/readest-app/src/__tests__/hooks/useSync.test.ts
+index 124d4bc..90d66ad 100644
+--- a/apps/readest-app/src/__tests__/hooks/useSync.test.ts
++++ b/apps/readest-app/src/__tests__/hooks/useSync.test.ts
+@@ -1,4 +1,4 @@
+-import { describe, expect, test } from 'vitest';
++import { afterEach, describe, expect, test } from 'vitest';
+ import { countSyncedRecords } from '@/hooks/useSync';
+ import type { BookDataRecord } from '@/types/book';
+ 
+@@ -12,6 +12,8 @@ const rec = (over: Partial<BookDataRecord>): BookDataRecord => ({
+ });
+ 
+ describe('countSyncedRecords', () => {
++  afterEach(() => localStorage.removeItem('user'));
++
+   test('counts only uploaded, non-deleted books', () => {
+     const records: BookDataRecord[] = [
+       rec({ book_hash: 'a', uploaded_at: '2024-01-01' }), // uploaded → counted
+@@ -22,6 +24,42 @@ describe('countSyncedRecords', () => {
+     expect(countSyncedRecords('books', records)).toBe(1);
+   });
+ 
++  test('counts NAS history whose source is valid for the signed-in account', () => {
++    localStorage.setItem('user', JSON.stringify({ id: 'user' }));
++    const nas = {
++      ...rec({ book_hash: 'nas_ee11cbb19052e40b07aac0ca060c23ee_15384d7dc2e4ef7a8a57545d1ca0f14f', uploaded_at: null }),
++      format: 'CBZ',
++      metadata: JSON.stringify({ nasArchivePath: '/nas-books/book.cbz?dl' }),
++    };
++    const wrongSource = {
++      ...nas,
++      metadata: JSON.stringify({ nasArchivePath: 'https://another.example/book.cbz?dl' }),
++    };
++
++    expect(countSyncedRecords('books', [nas])).toBe(1);
++    expect(
++      countSyncedRecords('books', [
++        wrongSource,
++        { ...nas, user_id: 'other' },
++        { ...nas, deleted_at: 2 },
++      ]),
++    ).toBe(0);
++
++    const seenAt = '2026-11-28T12:00:00.000Z';
++    const beforeRefresh = {
++      lastSyncedAt: Date.parse(seenAt),
++      hashIndex: new Map([[nas.book_hash, 0]]),
++    };
++    expect(countSyncedRecords('books', [{ ...nas, synced_at: seenAt }], beforeRefresh)).toBe(0);
++    expect(
++      countSyncedRecords(
++        'books',
++        [{ ...nas, synced_at: '2026-11-28T12:15:00.000Z' }],
++        beforeRefresh,
++      ),
++    ).toBe(1);
++  });
++
+   test('does not require an upload state for non-book records', () => {
+     // configs/notes have no upload concept; count every live (non-deleted) record.
+     const records: BookDataRecord[] = [
+diff --git a/apps/readest-app/src/app/library/components/BookItem.tsx b/apps/readest-app/src/app/library/components/BookItem.tsx
+index 5c3d7d6..60bea8a 100644
+--- a/apps/readest-app/src/app/library/components/BookItem.tsx
++++ b/apps/readest-app/src/app/library/components/BookItem.tsx
+@@ -1,6 +1,11 @@
+ import clsx from 'clsx';
+ import { useState } from 'react';
+-import { MdCheckCircle, MdCheckCircleOutline, MdOutlineOfflinePin } from 'react-icons/md';
++import {
++  MdCheckCircle,
++  MdCheckCircleOutline,
++  MdOutlineCloud,
++  MdOutlineOfflinePin,
++} from 'react-icons/md';
+ import {
+   LiaCloudUploadAltSolid,
+   LiaCloudDownloadAltSolid,
+@@ -36,6 +41,7 @@ interface BookItemProps {
+   isSelectMode: boolean;
+   bookSelected: boolean;
+   transferProgress: number | null;
++  availabilityDescriptionId?: string;
+   handleBookUpload: (book: Book) => void;
+   handleBookDownload: (book: Book, options?: { redownload?: boolean; queued?: boolean }) => void;
+   showBookDetailsModal: (book: Book) => void;
+@@ -54,6 +60,7 @@ const BookItem: React.FC<BookItemProps> = ({
+   isSelectMode,
+   bookSelected,
+   transferProgress,
++  availabilityDescriptionId,
+   handleBookUpload,
+   handleBookDownload,
+   showBookDetailsModal,
+@@ -100,6 +107,9 @@ const BookItem: React.FC<BookItemProps> = ({
+   // entry is removed once the transfer settles, including at 100%.
+   const isTransferring = transferProgress !== null;
+   const isIndeterminate = transferProgress === INDETERMINATE_PROGRESS;
++  const isNasBook = isNasArchiveBook(book);
++  const nasAvailability = book.downloadedAt ? _('Available Offline') : _('Streaming');
++  const NasAvailabilityIcon = book.downloadedAt ? MdOutlineOfflinePin : MdOutlineCloud;
+ 
+   // ABS books track progress in seconds, not pages, so the row shows a
+   // duration/remaining-time label instead of ReadingProgress's page percent:
+@@ -163,6 +173,7 @@ const BookItem: React.FC<BookItemProps> = ({
+           // art — and has no shadows, so the scrim becomes a solid base-100
+           // panel with a 1px base-content border and ink-colored content.
+           <div
++            id={availabilityDescriptionId}
+             className='absolute inset-0 flex items-center justify-center bg-black/40 eink:border eink:border-base-content eink:bg-base-100'
+             role='progressbar'
+             aria-label={_('Downloading {{title}}', { title: book.title })}
+@@ -179,6 +190,17 @@ const BookItem: React.FC<BookItemProps> = ({
+             )}
+           </div>
+         )}
++        {isNasBook && !isTransferring && (
++          <span
++            id={availabilityDescriptionId}
++            className='eink-bordered bg-base-100/90 text-base-content pointer-events-none absolute start-1 top-1 rounded-sm p-0.5 shadow-sm'
++            role='img'
++            aria-label={nasAvailability}
++            title={nasAvailability}
++          >
++            <NasAvailabilityIcon size={iconSize15} aria-hidden='true' />
++          </span>
++        )}
+         {seriesIndex !== undefined && (
+           <span className='eink-bordered bg-base-100/90 text-base-content absolute end-1 top-1 rounded-sm px-1 text-[10px] font-semibold leading-4 shadow-sm'>
+             #{seriesIndex}
+@@ -330,7 +352,7 @@ const BookItem: React.FC<BookItemProps> = ({
+                 // would render forever and Upload would always fail.
+                 !isFeedBook(book) &&
+                 !isAudiobook(book) &&
+-                !isNasArchiveBook(book) &&
++                !isNasBook &&
+                 (!book.uploadedAt || (book.uploadedAt && !book.downloadedAt)) && (
+                   <button
+                     aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}
+diff --git a/apps/readest-app/src/app/library/components/BookshelfItem.tsx b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
+index c91ba26..044e7d8 100644
+--- a/apps/readest-app/src/app/library/components/BookshelfItem.tsx
++++ b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
+@@ -1,5 +1,5 @@
+ import clsx from 'clsx';
+-import { useCallback, useEffect, useRef, useState } from 'react';
++import { useCallback, useEffect, useId, useRef, useState } from 'react';
+ import { useEnv } from '@/context/EnvContext';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+@@ -13,6 +13,7 @@ import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads'
+ import { getOSPlatform } from '@/utils/misc';
+ import { getBookPageCount, getSeriesIndex } from '@/utils/book';
+ import { isAudiobook } from '@/utils/audiobook';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { throttle } from '@/utils/throttle';
+ import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
+ import { FILE_REVEAL_LABELS, FILE_REVEAL_PLATFORMS } from '@/utils/os';
+@@ -134,6 +135,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+   const { appService } = useEnv();
+   const { settings } = useSettingsStore();
+   const { openBook } = useOpenBook({ setLoading, handleBookDownload });
++  const coverDescriptionId = useId();
++  const availabilityDescriptionId =
++    'format' in item && isNasArchiveBook(item) ? coverDescriptionId : undefined;
+ 
+   const showBookDetailsModal = useCallback(async (book: Book) => {
+     handleShowDetailsBook(book);
+@@ -470,6 +474,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+         )}
+         role='button'
+         tabIndex={0}
++        aria-describedby={availabilityDescriptionId}
+         aria-label={
+           'format' in item
+             ? [
+@@ -501,6 +506,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+               isSelectMode={isSelectMode}
+               bookSelected={itemSelected}
+               transferProgress={transferProgress}
++              availabilityDescriptionId={availabilityDescriptionId}
+               handleBookUpload={handleBookUpload}
+               handleBookDownload={handleBookDownload}
+               showBookDetailsModal={showBookDetailsModal}
+diff --git a/apps/readest-app/src/app/library/components/RecentShelf.tsx b/apps/readest-app/src/app/library/components/RecentShelf.tsx
+index a2da969..8df525d 100644
+--- a/apps/readest-app/src/app/library/components/RecentShelf.tsx
++++ b/apps/readest-app/src/app/library/components/RecentShelf.tsx
+@@ -1,10 +1,11 @@
+ import clsx from 'clsx';
+-import { useCallback, useEffect, useRef, useState } from 'react';
++import { useCallback, useEffect, useId, useRef, useState } from 'react';
+ import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
+ import { Book } from '@/types/book';
+ import { LibraryCoverFitType } from '@/types/settings';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { useLongPress } from '@/hooks/useLongPress';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import BookItem from './BookItem';
+ 
+ /**
+@@ -73,6 +74,9 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
+   showTimeRemaining,
+   transferProgress,
+ }) => {
++  const coverDescriptionId = useId();
++  const availabilityDescriptionId = isNasArchiveBook(book) ? coverDescriptionId : undefined;
++
+   // Same select vocabulary as the grid (`BookshelfItem`): long-press enters
+   // select mode and selects; while in select mode a tap toggles instead of
+   // opening the book.
+@@ -120,6 +124,7 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
+         role='button'
+         tabIndex={0}
+         aria-label={book.title}
++        aria-describedby={availabilityDescriptionId}
+         style={{ transition: 'transform 0.2s', WebkitTouchCallout: 'none' }}
+         onKeyDown={handleKeyDown}
+         {...handlers}
+@@ -132,6 +137,7 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
+             isSelectMode={isSelectMode}
+             bookSelected={bookSelected}
+             transferProgress={transferProgress}
++            availabilityDescriptionId={availabilityDescriptionId}
+             handleBookUpload={handleBookUpload}
+             handleBookDownload={handleBookDownload}
+             showBookDetailsModal={showBookDetailsModal}
+diff --git a/apps/readest-app/src/app/library/components/TransferQueuePanel.tsx b/apps/readest-app/src/app/library/components/TransferQueuePanel.tsx
+index 988bf5a..c846ac4 100644
+--- a/apps/readest-app/src/app/library/components/TransferQueuePanel.tsx
++++ b/apps/readest-app/src/app/library/components/TransferQueuePanel.tsx
+@@ -1,3 +1,4 @@
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import clsx from 'clsx';
+ import React, { useState } from 'react';
+ import {
+@@ -217,7 +218,7 @@ const TransferQueuePanel: React.FC = () => {
+   // Feed books are fileless (#5307): sweeping them into "Upload All" only fills
+   // the queue with transfers that can never resolve a source.
+   const booksToUpload = getVisibleLibrary().filter(
+-    (book) => book.downloadedAt && !book.uploadedAt && !isFeedBook(book),
++    (book) => book.downloadedAt && !book.uploadedAt && !isFeedBook(book) && !isNasArchiveBook(book),
+   );
+   const downloadAllowed = readestStorageActive || getActiveFileSyncBackends(settings).length > 0;
+   const booksToDownload = downloadAllowed
+diff --git a/apps/readest-app/src/app/library/hooks/useBooksSync.ts b/apps/readest-app/src/app/library/hooks/useBooksSync.ts
+index 0d67411..071d80d 100644
+--- a/apps/readest-app/src/app/library/hooks/useBooksSync.ts
++++ b/apps/readest-app/src/app/library/hooks/useBooksSync.ts
+@@ -1,5 +1,6 @@
+ import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
+-import { isNasArchiveBook } from '@/utils/nasBooks';
++import { isNasArchiveBook, readNasArchiveAccount } from '@/utils/nasBooks';
++import { canAdoptCloudBook } from '@/services/sync/cloudBookAvailability';
+ import { useCallback, useEffect, useRef } from 'react';
+ import { Book } from '@/types/book';
+ import { useSync } from '@/hooks/useSync';
+@@ -269,8 +270,9 @@ export const useBooksSync = () => {
+           matchingBook.updatedAt >= oldBook.updatedAt
+             ? { ...oldBook, ...matchingBook, syncedAt: Date.now() }
+             : { ...matchingBook, ...oldBook, syncedAt: Date.now() };
+-        if (isNasArchiveBook(mergedBook) && !isSyncCategoryEnabled('progress')) {
+-          mergedBook.progress = oldBook.progress;
++        if (isNasArchiveBook(mergedBook)) {
++          if (oldBook.downloadedAt) mergedBook.sourceTitle = oldBook.sourceTitle || oldBook.title;
++          if (!isSyncCategoryEnabled('progress')) mergedBook.progress = oldBook.progress;
+         }
+         // Status is resolved by its own timestamp, independent of the row's
+         // updatedAt (which page-turn progress dominates) — see #4634.
+@@ -339,17 +341,9 @@ export const useBooksSync = () => {
+     appService?.saveLibraryBooks(updatedLibrary);
+ 
+     const bookHashesInLibrary = new Set(updatedLibrary.map((book) => book.hash));
+-    // `uploadedAt` gates adoption so a peer never shelves a book whose file it
+-    // cannot fetch. A feed book has no file to fetch — it is rebuilt from
+-    // `metadata.feedUrl` — so it would never pass that gate and the
+-    // subscription stayed stuck on the device that added it (issue #5307). An
+-    // ABS book is fileless for the same reason: it streams from the
+-    // Audiobookshelf server named in its `abs://` filePath.
++    const account = readNasArchiveAccount();
+     const newBooks = cloudBooks.filter(
+-      (newBook) =>
+-        !bookHashesInLibrary.has(newBook.hash) &&
+-        (newBook.uploadedAt || isFeedBook(newBook) || isAudiobook(newBook) || isNasArchiveBook(newBook)) &&
+-        !newBook.deletedAt,
++      (newBook) => !bookHashesInLibrary.has(newBook.hash) && canAdoptCloudBook(newBook, account),
+     );
+ 
+     const processNewBook = async (newBook: Book) => {
+diff --git a/apps/readest-app/src/app/library/utils/libraryUtils.ts b/apps/readest-app/src/app/library/utils/libraryUtils.ts
+index 9ff96c8..95f0f66 100644
+--- a/apps/readest-app/src/app/library/utils/libraryUtils.ts
++++ b/apps/readest-app/src/app/library/utils/libraryUtils.ts
+@@ -1,3 +1,4 @@
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { Book, BooksGroup, ReadingStatus } from '@/types/book';
+ import {
+   LibraryGroupByType,
+@@ -1196,7 +1197,7 @@ export const getBookContextMenuItemIds = (
+   // share dialog uploads before it can hand out a link (issue #5307).
+   if (!isFeedBook(book)) {
+     if (book.uploadedAt && !book.downloadedAt) ids.push('download');
+-    if (!book.uploadedAt && book.downloadedAt) ids.push('upload');
++    if (!book.uploadedAt && book.downloadedAt && !isNasArchiveBook(book)) ids.push('upload');
+     // Share is offered for any local-or-uploaded book; the dialog uploads first
+     // if the book hasn't been pushed yet.
+     if (book.downloadedAt || book.uploadedAt) ids.push('share');
+diff --git a/apps/readest-app/src/app/opds/components/PublicationView.tsx b/apps/readest-app/src/app/opds/components/PublicationView.tsx
+index 379116a..ea3a78c 100644
+--- a/apps/readest-app/src/app/opds/components/PublicationView.tsx
++++ b/apps/readest-app/src/app/opds/components/PublicationView.tsx
+@@ -386,9 +386,7 @@ export function PublicationView({
+                   className={clsx(SOLID_ACTION, 'min-w-20 rounded-3xl px-4')}
+                 >
+                   {readingArchive && <span className='loading loading-spinner loading-xs' />}
+-                  {_('Read Online', {
+-                    defaultValue: _('Read (Stream)', { defaultValue: 'Read Online' }),
+-                  })}
++                  {_('Read (Stream)', { defaultValue: 'Read Online' })}
+                 </button>
+               )}
+               {acquisitionLinks.map(({ rel, links }) => {
+diff --git a/apps/readest-app/src/app/reader/components/BooksGrid.tsx b/apps/readest-app/src/app/reader/components/BooksGrid.tsx
+index 845ab9d..fc08816 100644
+--- a/apps/readest-app/src/app/reader/components/BooksGrid.tsx
++++ b/apps/readest-app/src/app/reader/components/BooksGrid.tsx
+@@ -1,3 +1,6 @@
++import { useLibraryStore } from '@/store/libraryStore';
++import { isNasArchiveBook } from '@/utils/nasBooks';
++import { transferManager } from '@/services/transferManager';
+ import clsx from 'clsx';
+ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ 
+@@ -8,7 +11,7 @@ import { useSettingsStore } from '@/store/settingsStore';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useBookProgress } from '@/store/readerProgressStore';
+ import { useSidebarStore } from '@/store/sidebarStore';
+-import { useBookDataStore } from '@/store/bookDataStore';
++import { flushPendingLibrarySave, useBookDataStore } from '@/store/bookDataStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { getGridTemplate, getInsetEdges } from '@/utils/grid';
+ import { getRendererLayout, isRendererSpread } from '@/utils/duo';
+@@ -169,6 +172,29 @@ const BookCellInner: React.FC<BookCellProps> = ({
+   const bookData = getBookData(bookKey);
+   const config = getConfig(bookKey);
+   const { book, bookDoc } = bookData || {};
++  const nasHash = book && isNasArchiveBook(book) ? book.hash : undefined;
++  const { envConfig } = useEnv();
++  const reading = !!progress?.location;
++  useEffect(() => {
++    if (!nasHash || !reading) return;
++    const queue = async () => {
++      const { library, hashIndex } = useLibraryStore.getState();
++      const index = hashIndex.get(nasHash);
++      if (index === undefined || library[index]?.deletedAt) {
++        const config = useBookDataStore.getState().getConfig(bookKey);
++        if (!config?.progress) return;
++        const settings = useSettingsStore.getState().settings;
++        await useBookDataStore.getState().saveConfig(envConfig, bookKey, config, settings);
++      }
++      await flushPendingLibrarySave();
++      await transferManager.waitUntilReady();
++      const current = useLibraryStore.getState().getBookByHash(nasHash);
++      if (current && !current.deletedAt && !current.downloadedAt) {
++        transferManager.queueDownload(current, 10, true);
++      }
++    };
++    void queue().catch((error) => console.warn('Failed to queue NAS download:', error));
++  }, [bookKey, envConfig, nasHash, reading]);
+ 
+   // viewInsets/contentInsets stay stable while the user is just turning pages
+   // (margins are unchanged) but update when a margin setting changes — even
+diff --git a/apps/readest-app/src/components/metadata/BookDetailView.tsx b/apps/readest-app/src/components/metadata/BookDetailView.tsx
+index 7625c56..c543551 100644
+--- a/apps/readest-app/src/components/metadata/BookDetailView.tsx
++++ b/apps/readest-app/src/components/metadata/BookDetailView.tsx
+@@ -13,6 +13,7 @@ import {
+ 
+ import { Book } from '@/types/book';
+ import { BookMetadata } from '@/libs/document';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { openExternalUrl } from '@/utils/open';
+ import { sanitizeHtml } from '@/utils/sanitize';
+ import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads';
+@@ -160,7 +161,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
+               </button>
+             )}
+             {/* A feed book is fileless — there is nothing to push (#5307). */}
+-            {book.downloadedAt && !isFeedBook(book) && onUpload && (
++            {book.downloadedAt && !isFeedBook(book) && !isNasArchiveBook(book) && onUpload && (
+               <button onClick={onUpload} title={_('Upload to Cloud')}>
+                 <MdOutlineCloudUpload className='fill-base-content' />
+               </button>
+diff --git a/apps/readest-app/src/context/AuthContext.tsx b/apps/readest-app/src/context/AuthContext.tsx
+index e1aed78..0df5c0f 100644
+--- a/apps/readest-app/src/context/AuthContext.tsx
++++ b/apps/readest-app/src/context/AuthContext.tsx
+@@ -1,5 +1,6 @@
+ 'use client';
+ 
++import { transferManager } from '@/services/transferManager';
+ import { useLibraryStore } from '@/store/libraryStore';
+ import { useBookDataStore } from '@/store/bookDataStore';
+ import { useReaderStore } from '@/store/readerStore';
+@@ -54,6 +55,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
+     if (previousAccount.current === user?.id) return;
+     previousAccount.current = user?.id;
+     const account = user?.id ?? '';
++    transferManager.discardOtherNasArchiveTransfers(account);
+     const reader = useReaderStore.getState();
+     const books = useBookDataStore.getState();
+     const unreadable = new Set(Object.entries(books.booksData)
+diff --git a/apps/readest-app/src/hooks/useSync.ts b/apps/readest-app/src/hooks/useSync.ts
+index 1c97a49..ef0fb6a 100644
+--- a/apps/readest-app/src/hooks/useSync.ts
++++ b/apps/readest-app/src/hooks/useSync.ts
+@@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
+ import { useEnv } from '@/context/EnvContext';
+ import { useSyncContext } from '@/context/SyncContext';
+ import { SyncData, SyncOp, SyncResult, SyncType } from '@/libs/sync';
++import { canAdoptCloudBook } from '@/services/sync/cloudBookAvailability';
+ import { recordFlow } from '@/services/sync/dataFlow/log';
+ import type { FlowDirection } from '@/services/sync/dataFlow/types';
+ import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
+@@ -20,6 +21,7 @@ import {
+   canSyncNasArchiveBook,
+   getNasArchiveReference,
+   isNasArchiveBook,
++  isNasHistoryHash,
+   readNasArchiveAccount,
+ } from '@/utils/nasBooks';
+ 
+@@ -52,17 +54,37 @@ export const computeMaxTimestamp = (records: BookDataRecord[]): number => {
+   return maxTime;
+ };
+ 
+-// Count the records a pull surfaces to the user as "synced". Deleted records
+-// never count. For books we additionally require an upload state: a book is
+-// indexed in the cloud as soon as its metadata syncs, but updateLibrary only
+-// adds books that are uploaded && !deleted, so counting metadata-only books
+-// would over-report relative to what actually lands in the library.
++interface BooksBeforePull {
++  lastSyncedAt: number;
++  hashIndex: ReadonlyMap<string, number>;
++}
++
+ export const countSyncedRecords = (
+   type: SyncType,
+   records: BookDataRecord[] | null | undefined,
++  booksBeforePull?: BooksBeforePull,
+ ): number => {
+   if (!records?.length) return 0;
+-  return records.filter((rec) => !rec.deleted_at && (type !== 'books' || !!rec.uploaded_at)).length;
++  if (type !== 'books') return records.filter((record) => !record.deleted_at).length;
++
++  const account = readNasArchiveAccount();
++  return records.filter((record) => {
++    if (record.deleted_at) return false;
++    if (
++      booksBeforePull &&
++      isNasHistoryHash(record.book_hash) &&
++      booksBeforePull.hashIndex.has(record.book_hash) &&
++      computeMaxTimestamp([record]) <= booksBeforePull.lastSyncedAt
++    ) {
++      return false;
++    }
++    try {
++      return canAdoptCloudBook(transformBookFromDB(record as unknown as DBBook), account);
++    } catch {
++      // A malformed row cannot be shown on the shelf.
++      return false;
++    }
++  }).length;
+ };
+ 
+ const FLOW_KINDS = { books: 'books', configs: 'progress', notes: 'notes' } as const;
+@@ -215,6 +237,13 @@ export function useSync(bookKey?: string) {
+     metaHash?: string,
+   ) => {
+     const account = readNasArchiveAccount();
++    const booksBeforePull =
++      type === 'books' && account === localStorage.getItem(BOOKS_SYNC_ACCOUNT_KEY)
++        ? {
++            lastSyncedAt: useSettingsStore.getState().settings.lastSyncedAtBooks ?? 0,
++            hashIndex: useLibraryStore.getState().hashIndex,
++          }
++        : undefined;
+     setSyncing(true);
+     setSyncError(null);
+ 
+@@ -245,9 +274,13 @@ export function useSync(bookKey?: string) {
+       if (type === 'books' && account) localStorage.setItem(BOOKS_SYNC_ACCOUNT_KEY, account);
+       setSyncResult({ ...syncResult, [type]: records });
+       // A pull looks back further than the cursor, so it brings records again.
+-      const seenUpTo = lastSeenAt(type, bookId);
+-      const newRecords = records?.filter((rec) => computeMaxTimestamp([rec]) > seenUpTo);
+-      recordCloudFlow('pull', type, countSyncedRecords(type, newRecords));
++      if (type === 'books') {
++        recordCloudFlow('pull', type, 0);
++      } else {
++        const seenUpTo = lastSeenAt(type, bookId);
++        const newRecords = records?.filter((rec) => computeMaxTimestamp([rec]) > seenUpTo);
++        recordCloudFlow('pull', type, countSyncedRecords(type, newRecords));
++      }
+       if (since > 1000 && !records?.length) return 0;
+       // For since <= 1000, we set lastSyncedAt to now if no records returned
+       const maxTime = records?.length ? computeMaxTimestamp(records) : Date.now();
+@@ -278,7 +311,7 @@ export function useSync(bookKey?: string) {
+           }
+           break;
+       }
+-      return countSyncedRecords(type, records);
++      return countSyncedRecords(type, records, booksBeforePull);
+     } catch (err: unknown) {
+       console.error(err);
+       recordCloudFlow(
+diff --git a/apps/readest-app/src/services/libraryService.ts b/apps/readest-app/src/services/libraryService.ts
+index b9e67b1..f14d209 100644
+--- a/apps/readest-app/src/services/libraryService.ts
++++ b/apps/readest-app/src/services/libraryService.ts
+@@ -1,10 +1,11 @@
+ import { AppService, FileSystem, SaveLibraryBooksOptions } from '@/types/system';
+ import { Book } from '@/types/book';
+-import { getConfigFilename, getCoverFilename, getLibraryFilename } from '@/utils/book';
++import { getConfigFilename, getCoverFilename, getLibraryFilename, getLocalBookFilename } from '@/utils/book';
+ import {
+   canViewNasArchiveBook,
+   getNasArchiveBookHash,
+   isNasHistoryHash,
++  isNasArchiveBook,
+   getNasArchiveReference,
+   NAS_LEGACY_HISTORY_OWNER,
+   NAS_LEGACY_HISTORY_SIGN_IN,
+@@ -87,6 +88,10 @@ export async function loadLibraryBooks(
+ 
+   await processInBatches(visible, COVER_CONCURRENCY, async (book) => {
+     book.coverImageUrl = await generateCoverImageUrl(book);
++    if (isNasArchiveBook(book)) {
++      const saved = await fs.exists(getLocalBookFilename(book), 'Books');
++      book.downloadedAt = saved ? book.downloadedAt ?? Date.now() : null;
++    }
+     book.updatedAt ??= book.lastUpdated || Date.now();
+   });
+ 
+diff --git a/apps/readest-app/src/services/opds/nasArchiveDownload.ts b/apps/readest-app/src/services/opds/nasArchiveDownload.ts
+index 6923ac8..aac82c1 100644
+--- a/apps/readest-app/src/services/opds/nasArchiveDownload.ts
++++ b/apps/readest-app/src/services/opds/nasArchiveDownload.ts
+@@ -148,11 +148,12 @@ export const downloadNasArchive = async (
+   url: string,
+   onProgress?: ProgressHandler,
+   headers?: Record<string, string>,
++  options?: Pick<RequestInit, 'signal' | 'priority' | 'redirect'>,
+ ): Promise<{ file: File; release: () => Promise<void> }> => {
+   const filename = getURLFilename(new URL(url, globalThis.location?.href).href);
+   const archive = await createTemporaryArchive();
+   if (!archive) {
+-    const { blob, headers: rawResponseHeaders } = await webDownload(url, onProgress, headers);
++    const { blob, headers: rawResponseHeaders } = await webDownload(url, onProgress, headers, options);
+     const responseHeaders = new Headers(rawResponseHeaders);
+     const total = getBodyLength(responseHeaders);
+     if (responseHeaders.has('Content-Range') || (total !== undefined && blob.size !== total)) {
+@@ -166,8 +167,13 @@ export const downloadNasArchive = async (
+ 
+   const { handle, writable, release } = archive;
+   const request = new AbortController();
++  const { signal } = request;
++  const callerSignal = options?.signal;
++  const abort = () => request.abort();
+   try {
+-    const initial = await fetch(url, { signal: request.signal, headers });
++    if (callerSignal?.aborted) abort();
++    callerSignal?.addEventListener('abort', abort, { once: true });
++    const initial = await fetch(url, { ...options, signal, headers });
+     assertFullResponse(initial);
+     const total = getBodyLength(initial.headers);
+     const { received, interruption } = await writeResponse(initial, writable, 0, total, onProgress);
+@@ -180,8 +186,9 @@ export const downloadNasArchive = async (
+       rangeHeaders.set('Range', `bytes=${received}-`);
+       rangeHeaders.set('If-Range', validator.value);
+       const resumed = await fetch(url, {
++        ...options,
+         cache: 'no-store',
+-        signal: request.signal,
++        signal,
+         headers: rangeHeaders,
+       });
+       let rest;
+@@ -219,6 +226,7 @@ export const downloadNasArchive = async (
+       if (rest.interruption) throw rest.interruption;
+     }
+ 
++    if (signal.aborted) throw new DOMException('The download was aborted', 'AbortError');
+     await writable.close();
+     const file = await handle.getFile();
+     return { file: new File([file], filename, { type: 'application/zip' }), release };
+@@ -227,5 +235,7 @@ export const downloadNasArchive = async (
+     await writable.abort().catch(() => {});
+     await release().catch(() => {});
+     throw error;
++  } finally {
++    callerSignal?.removeEventListener('abort', abort);
+   }
+ };
+diff --git a/apps/readest-app/src/services/sync/cloudBookAvailability.ts b/apps/readest-app/src/services/sync/cloudBookAvailability.ts
+new file mode 100644
+index 0000000..3afcad8
+--- /dev/null
++++ b/apps/readest-app/src/services/sync/cloudBookAvailability.ts
+@@ -0,0 +1,13 @@
++import type { Book } from '@/types/book';
++import { isAudiobook, parseAbsFilePath } from '@/utils/audiobook';
++import { canSyncNasArchiveBook, isNasArchiveBook, isNasHistoryHash } from '@/utils/nasBooks';
++import { isFeedBook } from '@/services/rss/feedBookUrl';
++
++export const canAdoptCloudBook = (book: Book, account: string): boolean => {
++  if (book.deletedAt) return false;
++  if (isNasArchiveBook(book) || isNasHistoryHash(book.hash)) {
++    return canSyncNasArchiveBook(book, account);
++  }
++  if (isAudiobook(book)) return !!parseAbsFilePath(book.filePath);
++  return !!book.uploadedAt || isFeedBook(book);
++};
+diff --git a/apps/readest-app/src/services/transferManager.ts b/apps/readest-app/src/services/transferManager.ts
+index 279b3a6..bfdd6cb 100644
+--- a/apps/readest-app/src/services/transferManager.ts
++++ b/apps/readest-app/src/services/transferManager.ts
+@@ -1,3 +1,5 @@
++import { isNasArchiveBook, readNasArchiveAccount } from '@/utils/nasBooks';
++import { getDir, getLocalBookFilename } from '@/utils/book';
+ import { Book } from '@/types/book';
+ import { AppService, BaseDir } from '@/types/system';
+ import { useTransferStore, TransferItem, ReplicaTransferFile } from '@/store/transferStore';
+@@ -39,6 +41,7 @@ class TransferManager {
+   private appService: AppService | null = null;
+   private isProcessing = false;
+   private abortControllers: Map<string, AbortController> = new Map();
++  private nasDownloadsWaitingToRetry = new Set<string>();
+   private isInitialized = false;
+   private isInitializing = false;
+   private getLibrary: (() => Book[]) | null = null;
+@@ -161,6 +164,7 @@ class TransferManager {
+     });
+ 
+     // Start processing queue
++    if (typeof window !== 'undefined') window.addEventListener('online', () => this.processQueue());
+     this.processQueue();
+   }
+ 
+@@ -185,7 +189,7 @@ class TransferManager {
+     }
+ 
+     // ABS books stream from the server; there is no local file to upload.
+-    if (isAudiobook(book)) return null;
++    if (isAudiobook(book) || isNasArchiveBook(book)) return null;
+ 
+     // Readest Cloud storage is not written to while a third-party
+     // provider is selected. Before settings hydrate the entry is queued
+@@ -224,7 +228,9 @@ class TransferManager {
+       return existing.id;
+     }
+ 
+-    const transferId = store.addTransfer(book.hash, book.title, 'download', priority, isBackground);
++    const transferId = isNasArchiveBook(book)
++      ? store.addTransfer(book.hash, book.title, 'download', priority, isBackground, book.nasArchiveOwnerId ?? '')
++      : store.addTransfer(book.hash, book.title, 'download', priority, isBackground);
+     this.persistQueue();
+     this.processQueue();
+     return transferId;
+@@ -408,6 +414,18 @@ class TransferManager {
+     this.persistQueue();
+   }
+ 
++  discardOtherNasArchiveTransfers(account: string): void {
++    if (!this.isInitialized) return;
++    const store = useTransferStore.getState();
++    for (const transfer of Object.values(store.transfers)) {
++      if (transfer.nasArchiveOwnerId !== undefined && transfer.nasArchiveOwnerId !== account) {
++        this.abortControllers.get(transfer.id)?.abort();
++        store.removeTransfer(transfer.id);
++      }
++    }
++    this.persistQueue();
++  }
++
+   clearPending(): void {
+     useTransferStore.getState().clearPending();
+     this.persistQueue();
+@@ -428,6 +446,11 @@ class TransferManager {
+     this.persistQueue();
+   }
+ 
++  private canProcessTransfer(transfer: TransferItem): boolean {
++    if (transfer.nasArchiveOwnerId === undefined) return !this.isDeferredBookUpload(transfer);
++    return !this.nasDownloadsWaitingToRetry.has(transfer.id) && navigator.onLine;
++  }
++
+   private async processQueue(): Promise<void> {
+     if (this.isProcessing) return;
+ 
+@@ -447,7 +470,7 @@ class TransferManager {
+ 
+     if (store.isQueuePaused) return;
+ 
+-    const pending = store.getPendingTransfers().filter((t) => !this.isDeferredBookUpload(t));
++    const pending = store.getPendingTransfers().filter((t) => this.canProcessTransfer(t));
+     const activeCount = store.getActiveTransfers().length;
+     const maxConcurrent = store.maxConcurrent;
+ 
+@@ -468,7 +491,7 @@ class TransferManager {
+     // not yet hydrated) don't count — re-looping on them every 100ms
+     // would busy-wait; the settings subscription wakes them instead.
+     const newStore = useTransferStore.getState();
+-    const processable = newStore.getPendingTransfers().filter((t) => !this.isDeferredBookUpload(t));
++    const processable = newStore.getPendingTransfers().filter((t) => this.canProcessTransfer(t));
+     if (processable.length > 0 && !newStore.isQueuePaused) {
+       setTimeout(() => this.processQueue(), 100);
+     }
+@@ -507,10 +530,11 @@ class TransferManager {
+     };
+ 
+     try {
++      let transferred = true;
+       if (transfer.kind === 'replica') {
+         await this.executeReplicaTransfer(transfer, progressHandler, abortController);
+       } else {
+-        await this.executeBookTransfer(transfer, progressHandler, abortController);
++        transferred = (await this.executeBookTransfer(transfer, progressHandler, abortController)) !== false;
+       }
+       // A transfer that cannot stop mid-flight must not report success once cancelled.
+       if (abortController.signal.aborted) return;
+@@ -518,7 +542,7 @@ class TransferManager {
+       // Land the final progress value that the throttle may still be holding.
+       progressThrottle.flush();
+       useTransferStore.getState().setTransferStatus(transfer.id, 'completed');
+-      this.recordBookFile(transfer);
++      if (transferred) this.recordBookFile(transfer);
+ 
+       const messages = getTransferMessages(transfer, _);
+ 
+@@ -542,6 +566,10 @@ class TransferManager {
+       // Quota exhaustion is permanent for this account state; retrying
+       // burns three backoff rounds per book for the same 403.
+       const isQuotaError = errorMessage.includes('Insufficient storage quota');
++      if (transfer.nasArchiveOwnerId !== undefined && !navigator.onLine) {
++        currentStore.setTransferStatus(transfer.id, 'pending');
++        return;
++      }
+ 
+       if (
+         !isQuotaError &&
+@@ -550,6 +578,7 @@ class TransferManager {
+       ) {
+         // Schedule retry with exponential backoff
+         const delay = RETRY_DELAY_BASE_MS * Math.pow(2, currentTransfer.retryCount);
++        if (transfer.nasArchiveOwnerId !== undefined) this.nasDownloadsWaitingToRetry.add(transfer.id);
+         currentStore.incrementRetryCount(transfer.id);
+         currentStore.setTransferStatus(
+           transfer.id,
+@@ -558,6 +587,7 @@ class TransferManager {
+         );
+ 
+         setTimeout(() => {
++          this.nasDownloadsWaitingToRetry.delete(transfer.id);
+           this.processQueue();
+         }, delay);
+       } else {
+@@ -630,6 +660,15 @@ class TransferManager {
+     const book = this.getLibrary!().find((b) => b.hash === transfer.bookHash);
+     const provider = useTransferStore.getState().transfers[transfer.id]?.provider;
+     const settings = useSettingsStore.getState().settings;
++    if (transfer.nasArchiveOwnerId !== undefined) {
++      recordFlow({
++        connector: 'opds',
++        direction: 'pull',
++        kind: 'books',
++        error: error ? this._!('Download failed') : undefined,
++      });
++      return;
++    }
+     const isAudiobook = book?.format === 'ABS';
+     // With no cloud copy to fall back on, this download was the file backends' alone.
+     if (
+@@ -664,7 +703,7 @@ class TransferManager {
+     transfer: TransferItem,
+     progressHandler: (p: ProgressPayload) => void,
+     abortController: AbortController,
+-  ): Promise<void> {
++  ): Promise<boolean | void> {
+     const _ = this._!;
+     const library = this.getLibrary!();
+     const book = library.find((b) => b.hash === transfer.bookHash);
+@@ -673,6 +712,54 @@ class TransferManager {
+       throw new Error(_('Book not found in library'));
+     }
+ 
++    if (isNasArchiveBook(book) && transfer.type === 'download') {
++      const { signal } = abortController;
++      const appService = this.appService!;
++      const url = book.url!;
++      const getCurrentBook = () => {
++        if (signal.aborted || readNasArchiveAccount() !== transfer.nasArchiveOwnerId) return;
++        return this.getLibrary!().find((entry) => entry.hash === book.hash && !entry.deletedAt);
++      };
++      const path = getLocalBookFilename(book);
++      const download = async () => {
++        if (!getCurrentBook()) return null;
++        const needsDownload = !(await appService.exists(path, 'Books'));
++        if (needsDownload) {
++          const { downloadNasArchive } = await import('@/services/opds/nasArchiveDownload');
++          const archive = await downloadNasArchive(url, progressHandler, undefined, {
++            signal,
++            priority: 'low',
++            redirect: 'error',
++          });
++          try {
++            if (!getCurrentBook()) return null;
++            await appService.createDir(getDir(book), 'Books', true);
++            if (!getCurrentBook()) return null;
++            await appService.writeFile(path, 'Books', archive.file);
++            if (!getCurrentBook()) {
++              await appService.deleteFile(path, 'Books');
++              return null;
++            }
++          } finally {
++            await archive.release().catch((error) => console.warn('Archive cleanup failed:', error));
++          }
++        }
++        const latest = getCurrentBook();
++        if (!latest) return null;
++        await this.updateBook!({ ...latest, downloadedAt: latest.downloadedAt ?? Date.now() });
++        return needsDownload;
++      };
++      const locks = navigator.locks;
++      const downloaded = locks
++        ? await locks.request(`readest-nas-book:${book.hash}`, { signal }, download)
++        : await download();
++      if (downloaded === null && !signal.aborted) {
++        useTransferStore.getState().setTransferStatus(transfer.id, 'cancelled', undefined, 'policy');
++        abortController.abort();
++      }
++      return downloaded ?? false;
++    }
++
+     if (book.format === 'ABS' && transfer.type === 'download') {
+       const { downloadAbsForOffline } = await import('@/services/audiobookshelf/offline');
+       await downloadAbsForOffline(this.appService!, book, progressHandler, abortController.signal);
+@@ -814,7 +901,11 @@ class TransferManager {
+       // Restore all transfers using the store's restore method
+       // This preserves the original IDs and handles in_progress -> pending conversion
+       const current = store.transfers;
+-      store.restoreTransfers(data.transfers, data.isQueuePaused);
++      const account = readNasArchiveAccount();
++      const scoped = Object.fromEntries(Object.entries(data.transfers).filter(([, transfer]) =>
++        transfer.nasArchiveOwnerId === undefined || transfer.nasArchiveOwnerId === account,
++      ));
++      store.restoreTransfers(scoped, data.isQueuePaused);
+       useTransferStore.setState((state) => ({ transfers: { ...state.transfers, ...current } }));
+     } catch (error) {
+       console.error('Failed to load transfer queue:', error);
+diff --git a/apps/readest-app/src/store/readerStore.ts b/apps/readest-app/src/store/readerStore.ts
+index 3cd16a3..34eb3d1 100644
+--- a/apps/readest-app/src/store/readerStore.ts
++++ b/apps/readest-app/src/store/readerStore.ts
+@@ -354,7 +354,11 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
+       if (!bookDoc.metadata.title && file) {
+         bookDoc.metadata.title = getBaseFilename(file.name);
+       }
+-      book.sourceTitle = formatTitle(bookDoc.metadata.title);
++      if (isNasArchiveBook(book)) {
++        book.sourceTitle ||= book.title;
++      } else {
++        book.sourceTitle = formatTitle(bookDoc.metadata.title);
++      }
+       // Correct language codes mistakenly set with language names
+       if (typeof bookDoc.metadata?.language === 'string') {
+         if (bookDoc.metadata.language in SUPPORTED_LANGNAMES) {
+diff --git a/apps/readest-app/src/store/transferStore.ts b/apps/readest-app/src/store/transferStore.ts
+index 5179863..ee2a328 100644
+--- a/apps/readest-app/src/store/transferStore.ts
++++ b/apps/readest-app/src/store/transferStore.ts
+@@ -49,6 +49,7 @@ export interface TransferItem {
+   completedAt?: number;
+   priority: number; // Lower = higher priority
+   isBackground: boolean;
++  nasArchiveOwnerId?: string;
+ }
+ 
+ interface TransferState {
+@@ -68,6 +69,7 @@ interface TransferState {
+     type: TransferType,
+     priority?: number,
+     isBackground?: boolean,
++    nasArchiveOwnerId?: string,
+   ) => string;
+   addReplicaTransfer: (
+     replicaKind: string,
+@@ -188,7 +190,7 @@ export const useTransferStore = create<TransferState>((set, get) => ({
+ 
+   setIsTransferQueueOpen: (isOpen) => set({ isTransferQueueOpen: isOpen }),
+ 
+-  addTransfer: (bookHash, bookTitle, type, priority = 10, isBackground = false) => {
++  addTransfer: (bookHash, bookTitle, type, priority = 10, isBackground = false, nasArchiveOwnerId) => {
+     const id = generateTransferId();
+     const transfer: TransferItem = {
+       id,
+@@ -206,6 +208,7 @@ export const useTransferStore = create<TransferState>((set, get) => ({
+       createdAt: Date.now(),
+       priority,
+       isBackground,
++      ...(nasArchiveOwnerId !== undefined && { nasArchiveOwnerId }),
+     };
+ 
+     set((state) => ({
+diff --git a/apps/readest-app/src/utils/transfer.ts b/apps/readest-app/src/utils/transfer.ts
+index 8a997d7..0404286 100644
+--- a/apps/readest-app/src/utils/transfer.ts
++++ b/apps/readest-app/src/utils/transfer.ts
+@@ -124,8 +124,10 @@ export const webDownload = async (
+   downloadUrl: string,
+   onProgress?: ProgressHandler,
+   headers?: Record<string, string>,
++  options?: Pick<RequestInit, 'signal' | 'priority' | 'redirect'>,
+ ) => {
+   const response = await fetch(downloadUrl, {
++    ...options,
+     method: 'GET',
+     headers: headers ? headers : undefined,
+   });

@@ -50,6 +50,7 @@ let
       ../../patches/readest-nas-archive-access.patch
       ../../patches/readest-library-long-press.patch
       ../../patches/readest-nas-history-sync.patch
+      ../../patches/readest-nas-offline.patch
     ];
   };
   webImage = "readest-local:${builtins.baseNameOf webBuildSource}";
