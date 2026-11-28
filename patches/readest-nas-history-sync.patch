@@ -1,0 +1,1091 @@
+diff --git a/apps/readest-app/src/app/library/components/GroupingModal.tsx b/apps/readest-app/src/app/library/components/GroupingModal.tsx
+index 693c4e7..7935b89 100644
+--- a/apps/readest-app/src/app/library/components/GroupingModal.tsx
++++ b/apps/readest-app/src/app/library/components/GroupingModal.tsx
+@@ -1,3 +1,4 @@
++import { isNasHistoryHash } from '@/utils/nasBooks';
+ import clsx from 'clsx';
+ import React, { useEffect, useMemo, useRef, useState } from 'react';
+ import { MdCheck, MdChevronRight, MdEdit } from 'react-icons/md';
+@@ -71,7 +72,7 @@ const GroupingModal: React.FC<GroupingModalProps> = ({
+       : sortedCurrentGroups;
+ 
+   const isSelectedBooksHasGroup =
+-    selectedBooks.some((hash) => !isMd5(hash)) ||
++    selectedBooks.some((hash) => !isMd5(hash) && !isNasHistoryHash(hash)) ||
+     selectedBooks
+       .map((hash) => libraryBooks.find((book) => book.hash === hash)?.groupId)
+       .some((group) => group && group !== BOOK_UNGROUPED_NAME);
+diff --git a/apps/readest-app/src/app/library/components/SelectModeActions.tsx b/apps/readest-app/src/app/library/components/SelectModeActions.tsx
+index 62c32ec..6fe9375 100644
+--- a/apps/readest-app/src/app/library/components/SelectModeActions.tsx
++++ b/apps/readest-app/src/app/library/components/SelectModeActions.tsx
+@@ -1,3 +1,4 @@
++import { isNasHistoryHash } from '@/utils/nasBooks';
+ import clsx from 'clsx';
+ import { useEffect, useRef } from 'react';
+ import {
+@@ -77,7 +78,7 @@ const SelectModeActions: React.FC<SelectModeActionsProps> = ({
+   const _ = useTranslation();
+ 
+   const hasSelection = selectedBooks.length > 0;
+-  const hasValidBooks = selectedBooks.every((id) => isMd5(id));
++  const hasValidBooks = selectedBooks.every((id) => (isMd5(id) || isNasHistoryHash(id)));
+   const hasSingleSelection = selectedBooks.length === 1;
+   const rootRef = useRef<HTMLDivElement | null>(null);
+   useKeyDownActions({ onCancel, elementRef: rootRef });
+diff --git a/apps/readest-app/src/app/library/hooks/useBooksSync.ts b/apps/readest-app/src/app/library/hooks/useBooksSync.ts
+index 7b76105..0d67411 100644
+--- a/apps/readest-app/src/app/library/hooks/useBooksSync.ts
++++ b/apps/readest-app/src/app/library/hooks/useBooksSync.ts
+@@ -1,3 +1,5 @@
++import { isSyncCategoryEnabled } from '@/services/sync/syncCategories';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { useCallback, useEffect, useRef } from 'react';
+ import { Book } from '@/types/book';
+ import { useSync } from '@/hooks/useSync';
+@@ -200,8 +202,20 @@ export const useBooksSync = () => {
+ 
+   useEffect(() => {
+     if (!user || !useSyncInited || !libraryLoaded) return;
+-    pullLibrary();
+-  }, [user, useSyncInited, libraryLoaded, pullLibrary]);
++    void pullLibrary();
++    if (!isReadestCloudEnabled(useSettingsStore.getState().settings)) return;
++    const refreshVisibleLibrary = () => {
++      if (document.visibilityState !== 'visible' || isPullingRef.current) return;
++      isPullingRef.current = true;
++      void syncBooks([], 'pull').finally(releaseSyncLock);
++    };
++    document.addEventListener('visibilitychange', refreshVisibleLibrary);
++    window.addEventListener('online', refreshVisibleLibrary);
++    return () => {
++      document.removeEventListener('visibilitychange', refreshVisibleLibrary);
++      window.removeEventListener('online', refreshVisibleLibrary);
++    };
++  }, [user, useSyncInited, libraryLoaded, pullLibrary, syncBooks, releaseSyncLock]);
+ 
+   const updateLibrary = useCallback(async () => {
+     if (!syncedBooks?.length) return;
+@@ -241,7 +255,7 @@ export const useBooksSync = () => {
+     // refreshed (the loop mutates coverDownloadedAt).
+     const oldBooksNeedsDownload = oldBooks.filter((book) => {
+       const matchingBook = syncedByHash.get(book.hash);
+-      return !!matchingBook && needsCoverRefresh(book, matchingBook);
++      return !isNasArchiveBook(book) && !!matchingBook && needsCoverRefresh(book, matchingBook);
+     });
+     const coverRefreshHashes = new Set(oldBooksNeedsDownload.map((book) => book.hash));
+ 
+@@ -255,6 +269,9 @@ export const useBooksSync = () => {
+           matchingBook.updatedAt >= oldBook.updatedAt
+             ? { ...oldBook, ...matchingBook, syncedAt: Date.now() }
+             : { ...matchingBook, ...oldBook, syncedAt: Date.now() };
++        if (isNasArchiveBook(mergedBook) && !isSyncCategoryEnabled('progress')) {
++          mergedBook.progress = oldBook.progress;
++        }
+         // Status is resolved by its own timestamp, independent of the row's
+         // updatedAt (which page-turn progress dominates) — see #4634.
+         const status = pickFresherReadingStatus(oldBook, matchingBook);
+@@ -331,7 +348,7 @@ export const useBooksSync = () => {
+     const newBooks = cloudBooks.filter(
+       (newBook) =>
+         !bookHashesInLibrary.has(newBook.hash) &&
+-        (newBook.uploadedAt || isFeedBook(newBook) || isAudiobook(newBook)) &&
++        (newBook.uploadedAt || isFeedBook(newBook) || isAudiobook(newBook) || isNasArchiveBook(newBook)) &&
+         !newBook.deletedAt,
+     );
+ 
+@@ -357,6 +374,7 @@ export const useBooksSync = () => {
+       if (newBook.metadata?.language) {
+         newBook.primaryLanguage = getPrimaryLanguage(newBook.metadata.language);
+       }
++      if (isNasArchiveBook(newBook) && !isSyncCategoryEnabled('progress')) newBook.progress = undefined;
+       newBook.syncedAt = Date.now();
+       updatedLibrary.push(newBook);
+     };
+diff --git a/apps/readest-app/src/app/library/page.tsx b/apps/readest-app/src/app/library/page.tsx
+index 0608784..2207933 100644
+--- a/apps/readest-app/src/app/library/page.tsx
++++ b/apps/readest-app/src/app/library/page.tsx
+@@ -862,7 +862,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
+     };
+     // Non-search URL changes trigger parsing OPEN_WITH_FILES without reinitializing on every keystroke.
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+-  }, [libraryInitKey]);
++  }, [libraryInitKey, user?.id]);
+ 
+   useEffect(() => {
+     const group = searchParams?.get('group') || '';
+diff --git a/apps/readest-app/src/app/reader/components/ReaderContent.tsx b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+index ee01fd0..232ae4c 100644
+--- a/apps/readest-app/src/app/reader/components/ReaderContent.tsx
++++ b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+@@ -1,5 +1,6 @@
+ 'use client';
+ 
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import React, { useEffect, useRef, useState } from 'react';
+ import { useRouter, useSearchParams } from 'next/navigation';
+ 
+@@ -148,7 +149,9 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+           console.log('Error initializing book', key, error);
+           setErrorLoading(true);
+           eventDispatcher.dispatch('toast', {
+-            message: _('Unable to open book'),
++            message: isNasArchiveBook(getBookByHash(id)) && error instanceof TypeError
++              ? _('Connection failed')
++              : _('Unable to open book'),
+             callback: async () => {
+               const service = await envConfig.getAppService();
+               await closeReaderWindowOrGoToLibrary(service, router);
+diff --git a/apps/readest-app/src/app/reader/components/ReadingStatsTracker.tsx b/apps/readest-app/src/app/reader/components/ReadingStatsTracker.tsx
+index ec6c1dd..15ce673 100644
+--- a/apps/readest-app/src/app/reader/components/ReadingStatsTracker.tsx
++++ b/apps/readest-app/src/app/reader/components/ReadingStatsTracker.tsx
+@@ -101,7 +101,7 @@ export default function ReadingStatsTracker({ bookKey }: { bookKey: string }) {
+   };
+ 
+   const pushToAllTargets = (db: StatisticsDb, closing = false) => {
+-    if (syncEnabled()) runBestEffort(pushStats(db, new SyncClient()));
++    if (syncEnabled()) runBestEffort(pushStats(db, new SyncClient(), appService ?? undefined));
+     const bookOrbitPush = bookOrbitStatsPush(db);
+     if (bookOrbitPush) runBestEffort(bookOrbitPush);
+     const grimmoryPush = grimmoryStatsPush(db, closing);
+diff --git a/apps/readest-app/src/context/AuthContext.tsx b/apps/readest-app/src/context/AuthContext.tsx
+index cf8d383..e1aed78 100644
+--- a/apps/readest-app/src/context/AuthContext.tsx
++++ b/apps/readest-app/src/context/AuthContext.tsx
+@@ -1,5 +1,10 @@
+ 'use client';
+ 
++import { useLibraryStore } from '@/store/libraryStore';
++import { useBookDataStore } from '@/store/bookDataStore';
++import { useReaderStore } from '@/store/readerStore';
++import { canViewNasArchiveBook, NAS_LEGACY_HISTORY_OWNER, NAS_LEGACY_HISTORY_SIGN_IN, readNasArchiveAccount } from '@/utils/nasBooks';
++import { getInitializedAppService } from '@/services/environment';
+ import {
+   createContext,
+   useState,
+@@ -8,6 +13,7 @@ import {
+   useMemo,
+   ReactNode,
+   useEffect,
++  useRef,
+ } from 'react';
+ import { isAuthRetryableFetchError, User } from '@supabase/supabase-js';
+ import { supabase } from '@/utils/supabase';
+@@ -33,11 +39,45 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
+   const [user, setUser] = useState<User | null>(() => {
+     if (typeof window !== 'undefined') {
+       const userJson = localStorage.getItem('user');
+-      return userJson ? JSON.parse(userJson) : null;
++      const account = userJson ? JSON.parse(userJson) : null;
++      if (localStorage.getItem(NAS_LEGACY_HISTORY_OWNER) === null) {
++        localStorage.setItem(NAS_LEGACY_HISTORY_OWNER, account?.id ?? '');
++        localStorage.setItem(NAS_LEGACY_HISTORY_SIGN_IN, account?.last_sign_in_at ?? '');
++      }
++      return account;
+     }
+     return null;
+   });
+ 
++  const previousAccount = useRef(user?.id);
++  useEffect(() => {
++    if (previousAccount.current === user?.id) return;
++    previousAccount.current = user?.id;
++    const account = user?.id ?? '';
++    const reader = useReaderStore.getState();
++    const books = useBookDataStore.getState();
++    const unreadable = new Set(Object.entries(books.booksData)
++      .filter(([, data]) => data.book && !canViewNasArchiveBook(data.book, account))
++      .map(([id]) => id));
++    if (unreadable.size) {
++      const canRead = (key: string) => !unreadable.has(key.split('-')[0]!);
++      for (const key of Object.keys(reader.viewStates).filter((key) => !canRead(key))) {
++        reader.getView(key)?.close();
++        reader.getView(key)?.remove();
++        reader.clearViewState(key);
++      }
++      for (const id of unreadable) books.clearBookData(id);
++      reader.setBookKeys(reader.bookKeys.filter(canRead));
++    }
++    const store = useLibraryStore.getState();
++    if (!store.libraryLoaded) return;
++    store.setLibrary(store.library);
++    useLibraryStore.setState({ libraryLoaded: false });
++    void getInitializedAppService()?.loadLibraryBooks().then((library) => {
++      if (readNasArchiveAccount() === account) store.setLibrary(library);
++    }).catch((error) => console.error('Failed to reopen library after sign-in changed', error));
++  }, [user?.id]);
++
+   useEffect(() => {
+     const syncSession = (
+       session: { access_token: string; refresh_token: string; user: User } | null,
+diff --git a/apps/readest-app/src/hooks/useLibrary.ts b/apps/readest-app/src/hooks/useLibrary.ts
+index ffa732a..939f287 100644
+--- a/apps/readest-app/src/hooks/useLibrary.ts
++++ b/apps/readest-app/src/hooks/useLibrary.ts
+@@ -25,8 +25,12 @@ export const useLibrary = () => {
+       const appService = await envConfig.getAppService();
+       const settings = await appService.loadSettings();
+       setSettings(settings);
+-      setLibrary(await appService.loadLibraryBooks());
+-      setLibraryLoaded(true);
++      try {
++        setLibrary(await appService.loadLibraryBooks());
++        setLibraryLoaded(true);
++      } finally {
++        isInitiating.current = false;
++      }
+     };
+ 
+     initLibrary();
+diff --git a/apps/readest-app/src/hooks/useSync.ts b/apps/readest-app/src/hooks/useSync.ts
+index 1aa4ca9..1c97a49 100644
+--- a/apps/readest-app/src/hooks/useSync.ts
++++ b/apps/readest-app/src/hooks/useSync.ts
+@@ -16,7 +16,12 @@ import { Book, BookConfig, BookDataRecord, BookNote } from '@/types/book';
+ import { navigateToLogin } from '@/utils/nav';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useLibraryStore } from '@/store/libraryStore';
+-import { isNasArchiveBook } from '@/utils/nasBooks';
++import {
++  canSyncNasArchiveBook,
++  getNasArchiveReference,
++  isNasArchiveBook,
++  readNasArchiveAccount,
++} from '@/utils/nasBooks';
+ 
+ const transformsFromDB = {
+   books: transformBookFromDB,
+@@ -126,6 +131,7 @@ export async function pullBooksPaged(
+ }
+ 
+ const ONE_DAY_IN_MS = 24 * 60 * 60 * 1000;
++const BOOKS_SYNC_ACCOUNT_KEY = 'readest-books-synced-account';
+ export function useSync(bookKey?: string) {
+   const router = useRouter();
+   const { envConfig } = useEnv();
+@@ -208,6 +214,7 @@ export function useSync(bookKey?: string) {
+     bookId?: string,
+     metaHash?: string,
+   ) => {
++    const account = readNasArchiveAccount();
+     setSyncing(true);
+     setSyncError(null);
+ 
+@@ -217,6 +224,7 @@ export function useSync(bookKey?: string) {
+         records = await pullBooksPaged(
+           async (cursor, limit) => {
+             const result = await syncClient.pullChanges(cursor, type, undefined, undefined, limit);
++            if (readNasArchiveAccount() !== account) return [];
+             return (result as unknown as Record<string, BookDataRecord[] | null | undefined>)[type];
+           },
+           since,
+@@ -233,6 +241,8 @@ export function useSync(bookKey?: string) {
+         const result = await syncClient.pullChanges(since, type, bookId, metaHash);
+         records = (result as unknown as Record<string, BookDataRecord[] | null | undefined>)[type];
+       }
++      if (readNasArchiveAccount() !== account) return 0;
++      if (type === 'books' && account) localStorage.setItem(BOOKS_SYNC_ACCOUNT_KEY, account);
+       setSyncResult({ ...syncResult, [type]: records });
+       // A pull looks back further than the cursor, so it brings records again.
+       const seenUpTo = lastSeenAt(type, bookId);
+@@ -337,13 +347,52 @@ export function useSync(bookKey?: string) {
+       if (!lastSyncedAtInited) return;
+       if (!isSyncCategoryEnabled('book')) return;
+       if (op === 'push' || op === 'both') {
+-        const syncableBooks = books?.filter((book) => !isNasArchiveBook(book));
+-        if (syncableBooks?.length) await pushChanges({ books: syncableBooks });
++        const account = readNasArchiveAccount();
++        const syncableBooks = books?.flatMap((book) => {
++          if (!isNasArchiveBook(book)) return [book];
++          if (!canSyncNasArchiveBook(book, account)) return [];
++          const metadata = {
++            title: book.title,
++            author: book.author,
++            language: '',
++            ...book.metadata,
++            nasArchivePath: getNasArchiveReference(book.url!),
++          };
++          return [{ ...book, metadata, progress: isSyncCategoryEnabled('progress') ? book.progress : undefined }];
++        });
++        if (syncableBooks?.length) {
++          const configs = [];
++          if (isSyncCategoryEnabled('progress')) {
++            const firstNasRecords = syncableBooks.filter((book) => !book.syncedAt && isNasArchiveBook(book));
++            if (firstNasRecords.length) {
++              const appService = await envConfig.getAppService();
++              const settings = useSettingsStore.getState().settings;
++              for (const book of firstNasRecords) {
++                const config = await appService.loadBookConfig(book, settings);
++                if (config.location && config.updatedAt) {
++                  configs.push({
++                    bookHash: book.hash,
++                    updatedAt: config.updatedAt,
++                    location: config.pendingReadestPosition?.location ?? config.location,
++                    xpointer: config.pendingReadestPosition?.xpointer ?? config.xpointer,
++                    progress: config.pendingReadestPosition?.progress ?? config.progress,
++                    readestPositionBase: null,
++                    nasArchiveOwnerId: book.nasArchiveOwnerId,
++                  });
++                }
++              }
++            }
++          }
++          if (readNasArchiveAccount() !== account) return;
++          await pushChanges({ books: syncableBooks, configs });
++        }
+       }
+       if (op === 'pull' || op === 'both') {
++        const account = readNasArchiveAccount();
++        const accountChanged = !!account && localStorage.getItem(BOOKS_SYNC_ACCOUNT_KEY) !== account;
+         return await pullChanges(
+           'books',
+-          since ?? lastSyncedAtBooks + 1,
++          accountChanged ? 0 : since ?? lastSyncedAtBooks + 1,
+           setLastSyncedAtBooks,
+           setSyncingBooks,
+         );
+@@ -356,12 +405,22 @@ export function useSync(bookKey?: string) {
+ 
+   const syncConfigs = useCallback(
+     async (bookConfigs?: BookConfig[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
+-      if (bookId && isNasArchiveBook(useLibraryStore.getState().getBookByHash(bookId))) return;
++      const book = bookId
++        ? useLibraryStore.getState().getBookByHash(bookId) ?? useBookDataStore.getState().getBookData(bookId)?.book
++        : undefined;
++      const nasArchive = book && isNasArchiveBook(book);
++      if (nasArchive) {
++        if (!canSyncNasArchiveBook(book, readNasArchiveAccount())) return;
++        metaHash = undefined;
++      }
+       if (!bookId && !lastSyncedAtInited) return;
+       if (!isSyncCategoryEnabled('progress')) return;
+       let writtenConfigs: BookConfig[] | undefined;
+       if ((op === 'push' || op === 'both') && bookConfigs?.length) {
+-        const pushed = await pushChanges({ configs: bookConfigs });
++        const configs = nasArchive
++          ? bookConfigs.map((config) => ({ ...config, metaHash: undefined, nasArchiveOwnerId: book.nasArchiveOwnerId }))
++          : bookConfigs;
++        const pushed = await pushChanges({ configs });
+         if (pushed && bookId && bookKey) {
+           setConfig(bookKey, { lastPushedAtConfig: Date.now() });
+         }
+@@ -387,12 +446,22 @@ export function useSync(bookKey?: string) {
+ 
+   const syncNotes = useCallback(
+     async (bookNotes?: BookNote[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
+-      if (bookId && isNasArchiveBook(useLibraryStore.getState().getBookByHash(bookId))) return;
++      const book = bookId
++        ? useLibraryStore.getState().getBookByHash(bookId) ?? useBookDataStore.getState().getBookData(bookId)?.book
++        : undefined;
++      const nasArchive = book && isNasArchiveBook(book);
++      if (nasArchive) {
++        if (!canSyncNasArchiveBook(book, readNasArchiveAccount())) return;
++        metaHash = undefined;
++      }
+       if (!lastSyncedAtInited) return;
+       if (!isSyncCategoryEnabled('note')) return;
+       let pushed: boolean | undefined;
+       if ((op === 'push' || op === 'both') && bookNotes?.length) {
+-        pushed = Boolean(await pushChanges({ notes: bookNotes }));
++        const notes = nasArchive
++          ? bookNotes.map((note) => ({ ...note, metaHash: undefined, nasArchiveOwnerId: book.nasArchiveOwnerId }))
++          : bookNotes;
++        pushed = Boolean(await pushChanges({ notes }));
+         if (pushed && bookId && bookKey) {
+           setConfig(bookKey, { lastPushedAtNotes: Date.now() });
+         }
+diff --git a/apps/readest-app/src/libs/document.ts b/apps/readest-app/src/libs/document.ts
+index 3d3b05a..7c4ef37 100644
+--- a/apps/readest-app/src/libs/document.ts
++++ b/apps/readest-app/src/libs/document.ts
+@@ -100,6 +100,7 @@ export type BookMetadata = {
+ 
+   calibreColumns?: CalibreCustomColumn[];
+   feedUrl?: string;
++  nasArchivePath?: string;
+ 
+   // Audiobookshelf mirrors. An ABS stub is fileless: its identity is the
+   // synthetic `abs://<serverId>/<itemId>` filePath, and the library badge is
+diff --git a/apps/readest-app/src/pages/api/sync.ts b/apps/readest-app/src/pages/api/sync.ts
+index 2d23a15..a56526f 100644
+--- a/apps/readest-app/src/pages/api/sync.ts
++++ b/apps/readest-app/src/pages/api/sync.ts
+@@ -1,3 +1,4 @@
++import { canAccessNasHistoryHash } from '@/utils/nasBooks';
+ import { mergeTTSPacks, type TTSPacks } from '@/utils/ttsPacks';
+ import type { NextApiRequest, NextApiResponse } from 'next';
+ import { NextRequest, NextResponse } from 'next/server';
+@@ -757,6 +758,21 @@ export async function POST(req: NextRequest) {
+   const supabase = createSupabaseClient(token);
+   const body = await req.json();
+   const { books = [], configs = [], notes = [], statBooks = [], statPages = [] } = body as SyncData;
++  const hasDifferentNasOwner = [...books, ...configs, ...notes].some((record) => {
++    const { nasArchiveOwnerId, hash, bookHash } = record as {
++      nasArchiveOwnerId?: string;
++      hash?: string;
++      bookHash?: string;
++    };
++    return (nasArchiveOwnerId !== undefined && nasArchiveOwnerId !== user.id) ||
++      !canAccessNasHistoryHash(hash ?? bookHash ?? '', user.id);
++  });
++  const hasDifferentNasStats = [...statBooks, ...statPages].some(
++    ({ book_hash }) => !canAccessNasHistoryHash(book_hash, user.id),
++  );
++  if (hasDifferentNasOwner || hasDifferentNasStats) {
++    return NextResponse.json({ error: 'The active account changed' }, { status: 403 });
++  }
+ 
+   const BATCH_SIZE = 100;
+   const upsertRecords = async (
+@@ -951,6 +967,9 @@ export async function POST(req: NextRequest) {
+           if (table === 'books') {
+             // `dbRec` is DBBook | DBBookConfig; in the 'books' branch it is always DBBook.
+             const clientBook = dbRec as DBBook;
++            if (clientBook.progress === undefined && (original as { nasArchiveOwnerId?: string }).nasArchiveOwnerId) {
++              clientBook.progress = (serverData as unknown as DBBook).progress;
++            }
+             // `serverData` is BookDataRecord but the DB row carries the status +
+             // cover columns at runtime — widen the type without going through `unknown`.
+             const serverBook = serverData as BookDataRecord &
+diff --git a/apps/readest-app/src/services/backupService.ts b/apps/readest-app/src/services/backupService.ts
+index 5742d13..bbcff6c 100644
+--- a/apps/readest-app/src/services/backupService.ts
++++ b/apps/readest-app/src/services/backupService.ts
+@@ -1,3 +1,5 @@
++import { canAccessNasHistoryHash, canViewNasArchiveBook, readNasArchiveAccount } from '@/utils/nasBooks';
++import { getPrivateNasArchiveHashes } from '@/services/libraryService';
+ import { mergeBookshelfStates } from '@/services/bookshelves/state';
+ import type { Configuration, FileEntry, ZipWriter } from '@zip.js/zip.js';
+ import { AppService, FileItem } from '@/types/system';
+@@ -345,7 +347,11 @@ async function collectBackupEntries(
+   options: BackupOptions,
+ ): Promise<BackupPlan> {
+   // Generate canonical library.json from the current storage backend
+-  const books = await appService.loadLibraryBooks();
++  const account = readNasArchiveAccount();
++  const loadedBooks = await appService.loadLibraryBooks();
++  const privateNasHashes = await getPrivateNasArchiveHashes(appService, account);
++  const canExport = (hash: string) => !privateNasHashes.has(hash) && canAccessNasHistoryHash(hash, account);
++  const books = loadedBooks.filter((book) => canViewNasArchiveBook(book, account) && canExport(book.hash));
+   // eslint-disable-next-line @typescript-eslint/no-unused-vars
+   const libraryBooks = books.map(({ coverImageUrl, ...rest }) => rest);
+   const texts = [{ name: getLibraryFilename(), content: JSON.stringify(libraryBooks, null, 2) }];
+@@ -367,7 +373,10 @@ async function collectBackupEntries(
+     const { books: statBooks, events } = await stats.getEventsForPush(0);
+     texts.push({
+       name: STATISTICS_BACKUP_FILENAME,
+-      content: JSON.stringify({ books: statBooks, events }),
++      content: JSON.stringify({
++        books: statBooks.filter((book) => canExport(book.bookMd5)),
++        events: events.filter((event) => canExport(event.bookMd5)),
++      }),
+     });
+   } catch (error) {
+     console.warn('Skipping statistics backup:', error);
+@@ -396,7 +405,7 @@ async function collectBackupEntries(
+   const liveHashes = new Set(books.filter((b) => !b.deletedAt).map((b) => b.hash));
+   const isExported = (path: string) => {
+     const dir = getBookDirOfPath(path);
+-    return !!dir && (books.length === 0 || liveHashes.has(dir));
++    return !!dir && canExport(dir) && (books.length === 0 || liveHashes.has(dir));
+   };
+   const booksDir = await appService.resolveFilePath('', 'Books');
+   const files = await appService.readDirectory(booksDir, 'None');
+@@ -412,6 +421,7 @@ async function collectBackupEntries(
+     .filter(({ entryName }) => !isAbsOfflineEntry(entryName))
+     // A restore killed mid-file leaves its `.part` temp file behind.
+     .filter(({ entryName }) => !entryName.endsWith('.part'));
++  if (readNasArchiveAccount() !== account) throw new Error('The active account changed');
+   return { texts, files: bookFiles };
+ }
+ 
+@@ -479,6 +489,7 @@ export async function createBackupZip(
+   options: BackupOptions = {},
+   onProgress?: ProgressCallback,
+ ): Promise<ArrayBuffer> {
++  const account = readNasArchiveAccount();
+   await configureZip(ZIP_WRITE_CONFIG);
+   const { BlobWriter, ZipWriter } = await import('@zip.js/zip.js');
+ 
+@@ -487,7 +498,9 @@ export async function createBackupZip(
+   await addBackupEntriesToZip(writer, appService, options, onProgress);
+   await writer.close();
+   const blob = await blobWriter.getData();
+-  return await blob.arrayBuffer();
++  const data = await blob.arrayBuffer();
++  if (readNasArchiveAccount() !== account) throw new Error('The active account changed');
++  return data;
+ }
+ 
+ /**
+diff --git a/apps/readest-app/src/services/cloudService.ts b/apps/readest-app/src/services/cloudService.ts
+index 3ecdd44..6b60dca 100644
+--- a/apps/readest-app/src/services/cloudService.ts
++++ b/apps/readest-app/src/services/cloudService.ts
+@@ -1,3 +1,4 @@
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { AppService, FileSystem, BaseDir, DeleteAction } from '@/types/system';
+ import { Book } from '@/types/book';
+ import {
+@@ -298,6 +299,8 @@ export async function downloadBookCovers(
+   localBooksDir: string,
+   books: Book[],
+ ): Promise<void> {
++  books = books.filter((book) => !isNasArchiveBook(book));
++  if (!books.length) return;
+   const booksLfps = new Map(
+     books.map((book) => {
+       const lfp = getCoverFilename(book);
+diff --git a/apps/readest-app/src/services/deleteLibraryService.ts b/apps/readest-app/src/services/deleteLibraryService.ts
+index 42517d9..850f1c5 100644
+--- a/apps/readest-app/src/services/deleteLibraryService.ts
++++ b/apps/readest-app/src/services/deleteLibraryService.ts
+@@ -1,3 +1,4 @@
++import { canViewNasArchiveBook, readNasArchiveAccount } from '@/utils/nasBooks';
+ import { AppService } from '@/types/system';
+ import { deleteCloudLibrary } from '@/libs/user';
+ 
+@@ -15,10 +16,16 @@ import { deleteCloudLibrary } from '@/libs/user';
+  * deleted and clearing the library on every other signed-in device.
+  */
+ export const deleteAllBooks = async (appService: AppService): Promise<void> => {
++  const account = readNasArchiveAccount();
++  const checkAccount = () => {
++    if (readNasArchiveAccount() !== account) throw new Error('The active account changed');
++  };
+   await deleteCloudLibrary();
++  checkAccount();
+ 
+   const books = await appService.loadLibraryBooks();
+-  for (const book of books) {
++  for (const book of books.filter((book) => canViewNasArchiveBook(book, account))) {
++    checkAccount();
+     try {
+       // 'purge' erases the whole Books/<hash>/ dir — the book file, cover,
+       // config.json (progress, bookmarks, annotations), nav.json and the TTS
+@@ -32,5 +39,7 @@ export const deleteAllBooks = async (appService: AppService): Promise<void> => {
+     }
+   }
+ 
++  checkAccount();
+   await appService.saveLibraryBooks([], { replace: true });
++  checkAccount();
+ };
+diff --git a/apps/readest-app/src/services/libraryService.ts b/apps/readest-app/src/services/libraryService.ts
+index dbad8fe..b9e67b1 100644
+--- a/apps/readest-app/src/services/libraryService.ts
++++ b/apps/readest-app/src/services/libraryService.ts
+@@ -1,10 +1,38 @@
+-import { FileSystem, SaveLibraryBooksOptions } from '@/types/system';
++import { AppService, FileSystem, SaveLibraryBooksOptions } from '@/types/system';
+ import { Book } from '@/types/book';
+-import { getLibraryFilename } from '@/utils/book';
++import { getConfigFilename, getCoverFilename, getLibraryFilename } from '@/utils/book';
++import {
++  canViewNasArchiveBook,
++  getNasArchiveBookHash,
++  isNasHistoryHash,
++  getNasArchiveReference,
++  NAS_LEGACY_HISTORY_OWNER,
++  NAS_LEGACY_HISTORY_SIGN_IN,
++  readNasArchiveAccount,
++} from '@/utils/nasBooks';
+ import { safeLoadJSON, safeSaveJSON } from './persistence';
+ 
+ const COVER_CONCURRENCY = 20;
+ 
++/** A shared browser can retain another account's NAS rows on disk. */
++export async function getPrivateNasArchiveHashes(
++  appService: Pick<AppService, 'readFile'>,
++  account = readNasArchiveAccount(),
++): Promise<Set<string>> {
++  for (const filename of [getLibraryFilename(), `${getLibraryFilename()}.bak`]) {
++    try {
++      const data = await appService.readFile(filename, 'Books', 'text');
++      if (typeof data !== 'string') continue;
++      const books: Book[] = JSON.parse(data);
++      if (!Array.isArray(books)) continue;
++      return new Set(books.filter((book) => !canViewNasArchiveBook(book, account)).map(({ hash }) => hash));
++    } catch {
++      // Fall back to the backup used by the regular library loader.
++    }
++  }
++  return new Set();
++}
++
+ async function processInBatches<T>(
+   items: T[],
+   concurrency: number,
+@@ -26,13 +54,43 @@ export async function loadLibraryBooks(
+   }
+ 
+   const books = await safeLoadJSON<Book[]>(fs, libraryFilename, 'Books', []);
++  const account = readNasArchiveAccount();
++  const signIn = Date.parse(typeof window === 'undefined' ? '' : localStorage.getItem(NAS_LEGACY_HISTORY_SIGN_IN) ?? '');
++  const legacy = books.filter((book) => book.nasArchiveOwnerId === undefined &&
++    book.createdAt >= signIn && book.updatedAt >= signIn && book.url && getNasArchiveReference(book.url));
++  if (account && legacy.length && localStorage.getItem(NAS_LEGACY_HISTORY_OWNER) === account) {
++    const existing = new Set(books.map(({ hash }) => hash));
++    const migrated: Book[] = [];
++    for (const book of legacy) {
++      const reference = getNasArchiveReference(book.url!)!;
++      const hash = getNasArchiveBookHash(reference, account);
++      if (!existing.has(hash) && !book.deletedAt) {
++        const next = { ...book, hash, nasArchiveOwnerId: account };
++        await fs.createDir(hash, 'Books', true);
++        for (const filename of [getConfigFilename, getCoverFilename]) {
++          const oldPath = filename(book);
++          const newPath = filename(next);
++          if (await fs.exists(oldPath, 'Books') && !(await fs.exists(newPath, 'Books'))) {
++            await fs.copyFile(oldPath, 'Books', newPath, 'Books');
++          }
++        }
++        existing.add(hash);
++        migrated.push(next);
++      }
++      migrated.push({ ...book, nasArchiveOwnerId: account, deletedAt: book.deletedAt ?? Date.now() });
++    }
++    await saveLibraryBooks(fs, migrated);
++    const replacements = new Map(migrated.map((book) => [book.hash, book]));
++    books.splice(0, books.length, ...books.filter((book) => !replacements.has(book.hash)), ...migrated);
++  }
++  const visible = books.filter((book) => canViewNasArchiveBook(book, account));
+ 
+-  await processInBatches(books, COVER_CONCURRENCY, async (book) => {
++  await processInBatches(visible, COVER_CONCURRENCY, async (book) => {
+     book.coverImageUrl = await generateCoverImageUrl(book);
+     book.updatedAt ??= book.lastUpdated || Date.now();
+   });
+ 
+-  return books;
++  return visible;
+ }
+ 
+ export async function saveLibraryBooks(
+@@ -44,7 +102,14 @@ export async function saveLibraryBooks(
+   const incoming = books.map(({ coverImageUrl, ...rest }) => rest);
+ 
+   if (options?.replace) {
+-    await safeSaveJSON(fs, getLibraryFilename(), 'Books', incoming);
++    const account = readNasArchiveAccount();
++    const existing = await safeLoadJSON<Book[]>(fs, getLibraryFilename(), 'Books', []);
++    const hidden = existing.filter((book) => !canViewNasArchiveBook(book, account));
++    const legacyNasTombstones = existing.filter((book) => book.deletedAt &&
++      book.nasArchiveOwnerId === account && book.url &&
++      getNasArchiveReference(book.url) && !isNasHistoryHash(book.hash));
++    const retained = new Map([...hidden, ...legacyNasTombstones, ...incoming].map((book) => [book.hash, book]));
++    await safeSaveJSON(fs, getLibraryFilename(), 'Books', [...retained.values()]);
+     return;
+   }
+ 
+diff --git a/apps/readest-app/src/services/opds/nasArchivePreview.ts b/apps/readest-app/src/services/opds/nasArchivePreview.ts
+index 2a8d279..98f7777 100644
+--- a/apps/readest-app/src/services/opds/nasArchivePreview.ts
++++ b/apps/readest-app/src/services/opds/nasArchivePreview.ts
+@@ -1,13 +1,26 @@
+-import type { Book } from '@/types/book';
+ import { md5 } from '@/utils/md5';
++import type { Book } from '@/types/book';
+ import { getURLFilename } from '@/utils/path';
+-import { getNasArchiveCoverUrl } from '@/utils/nasBooks';
++import {
++  canViewNasArchiveBook,
++  getNasArchiveBookHash,
++  getNasArchiveCoverUrl,
++  getNasArchiveReference,
++  NAS_LEGACY_HISTORY_OWNER,
++  readNasArchiveAccount,
++} from '@/utils/nasBooks';
+ 
+ const previews = new Map<string, Book>();
+ 
+ export const openNasArchivePreview = (url: string, title?: string, author?: string) => {
++  const ownerId = readNasArchiveAccount();
++  const reference = getNasArchiveReference(url);
++  if (!reference) throw new Error('Invalid NAS archive URL');
+   const book: Book = {
+-    hash: md5(`readest-nas-preview:${url}`),
++    hash: ownerId || localStorage.getItem(NAS_LEGACY_HISTORY_OWNER)
++      ? getNasArchiveBookHash(reference, ownerId)
++      : md5(`readest-nas-preview:${url}`),
++    nasArchiveOwnerId: ownerId,
+     format: 'CBZ',
+     title: title || getURLFilename(url),
+     author: author || '',
+@@ -20,6 +33,9 @@ export const openNasArchivePreview = (url: string, title?: string, author?: stri
+   return book;
+ };
+ 
+-export const getNasArchivePreview = (hash: string) => previews.get(hash);
++export const getNasArchivePreview = (hash: string) => {
++  const book = previews.get(hash);
++  return book && canViewNasArchiveBook(book, readNasArchiveAccount()) ? book : undefined;
++};
+ 
+ export const closeNasArchivePreview = (hash: string) => previews.delete(hash);
+diff --git a/apps/readest-app/src/services/statistics/statisticsDb.ts b/apps/readest-app/src/services/statistics/statisticsDb.ts
+index d893238..c651889 100644
+--- a/apps/readest-app/src/services/statistics/statisticsDb.ts
++++ b/apps/readest-app/src/services/statistics/statisticsDb.ts
+@@ -14,7 +14,7 @@ interface BookRow extends DatabaseRow {
+   pages: number;
+ }
+ 
+-type CursorKey = 'push' | 'pull' | 'bookorbit-push' | `grimmory-push:${string}`;
++type CursorKey = 'push' | 'pull' | 'bookorbit-push' | `grimmory-push:${string}` | `cloud-${'push' | 'pull'}:${string}`;
+ 
+ // Readest caps one page visit at this, so a longer event spans several pages
+ // (a CrossPoint session recorded in whole percents) and says nothing about pace.
+@@ -242,12 +242,15 @@ export class StatisticsDb {
+   /** Events with start_time > cursor, joined to their md5, for pushing. */
+   async getEventsForPush(
+     sinceStartTime: number,
++    scope?: 'ordinary' | 'nas',
+   ): Promise<{ events: PageStatEvent[]; books: StatBook[] }> {
++    const scopeFilter = scope === 'nas' ? " AND b.md5 GLOB 'nas_*'"
++      : scope === 'ordinary' ? " AND b.md5 NOT GLOB 'nas_*'" : '';
+     const rows = await this.db.select<DatabaseRow>(
+       `SELECT b.md5 AS bookMd5, b.title AS title, b.authors AS authors,
+               p.page AS page, p.start_time AS startTime, p.duration AS duration, p.total_pages AS totalPages
+        FROM page_stat_data p JOIN book b ON b.id = p.id_book
+-       WHERE p.start_time > ?
++       WHERE p.start_time > ?${scopeFilter}
+        ORDER BY p.start_time ASC`,
+       [sinceStartTime],
+     );
+diff --git a/apps/readest-app/src/services/statistics/statsSync.ts b/apps/readest-app/src/services/statistics/statsSync.ts
+index 6ac7296..242da1b 100644
+--- a/apps/readest-app/src/services/statistics/statsSync.ts
++++ b/apps/readest-app/src/services/statistics/statsSync.ts
+@@ -1,3 +1,6 @@
++import type { AppService } from '@/types/system';
++import { getPrivateNasArchiveHashes } from '@/services/libraryService';
++import { canAccessNasHistoryHash, isNasHistoryHash, readNasArchiveAccount } from '@/utils/nasBooks';
+ import type { StatisticsDb } from './statisticsDb';
+ import type { SyncClient, StatPageRecord, StatBookRecord } from '@/libs/sync';
+ import type { PageStatEvent, StatBook } from '@/types/statistics';
+@@ -29,31 +32,49 @@ const PULL_PAGE = 1000;
+  * advances per successful chunk, so an interrupted push (e.g. a 1000-event
+  * backlog over flaky network) resumes from the last chunk rather than restarting.
+  */
+-export async function pushStats(stats: StatisticsDb, client: PushClient): Promise<void> {
+-  const cursor = await stats.getCursor('push');
+-  const { events, books } = await stats.getEventsForPush(cursor);
+-  if (events.length === 0) return;
+-  const bookByHash = new Map(books.map((b) => [b.bookMd5, b]));
+-  let i = 0;
+-  while (i < events.length) {
+-    let end = Math.min(i + PUSH_CHUNK, events.length);
+-    // Never split a start_time across chunks — advancing the push cursor past it
+-    // would drop the remaining same-second events (e.g. split-view) on resume.
+-    const lastStart = events[end - 1]!.startTime;
+-    while (end < events.length && events[end]!.startTime === lastStart) end++;
+-    const chunk = events.slice(i, end);
+-    const seen = new Set<string>();
+-    const chunkBooks: StatBookRecord[] = [];
+-    for (const e of chunk) {
+-      if (seen.has(e.bookMd5)) continue;
+-      seen.add(e.bookMd5);
+-      const b = bookByHash.get(e.bookMd5);
+-      if (b) chunkBooks.push(toWireBook(b));
++export async function pushStats(
++  stats: StatisticsDb,
++  client: PushClient,
++  appService?: Pick<AppService, 'readFile'>,
++): Promise<void> {
++  const account = readNasArchiveAccount();
++  const deviceCursor = await stats.getCursor('push');
++  const nasKey = `cloud-push:${account}` as const;
++  const nasCursor = account ? await stats.getCursor(nasKey) : 0;
++  const [deviceRows, nasRows, privateNasHashes] = await Promise.all([
++    stats.getEventsForPush(deviceCursor, 'ordinary'),
++    account ? stats.getEventsForPush(nasCursor, 'nas') : undefined,
++    appService ? getPrivateNasArchiveHashes(appService, account) : new Set<string>(),
++  ]);
++  const books = [...deviceRows.books, ...(nasRows?.books ?? [])];
++  const bookByHash = new Map(books.map((book) => [book.bookMd5, book]));
++  const canSend = (event: PageStatEvent) => !privateNasHashes.has(event.bookMd5);
++  const ordinary = deviceRows.events.filter((event) => event.startTime > deviceCursor &&
++    !isNasHistoryHash(event.bookMd5) && canSend(event));
++  const nas = nasRows ? nasRows.events.filter((event) => event.startTime > nasCursor &&
++    isNasHistoryHash(event.bookMd5) && canAccessNasHistoryHash(event.bookMd5, account) && canSend(event)) : [];
++
++  const send = async (events: PageStatEvent[], key: 'push' | typeof nasKey) => {
++    let start = 0;
++    while (start < events.length) {
++      let end = Math.min(start + PUSH_CHUNK, events.length);
++      const lastStart = events[end - 1]!.startTime;
++      while (end < events.length && events[end]!.startTime === lastStart) end++;
++      const chunk = events.slice(start, end);
++      const hashes = new Set(chunk.map((event) => event.bookMd5));
++      const chunkBooks = [...hashes].flatMap((hash) => {
++        const book = bookByHash.get(hash);
++        return book ? [toWireBook(book)] : [];
++      });
++      if (readNasArchiveAccount() !== account) return;
++      await client.pushChanges({ statBooks: chunkBooks, statPages: chunk.map(toWirePage) });
++      await stats.setCursor(key, chunk[chunk.length - 1]!.startTime);
++      start = end;
+     }
+-    await client.pushChanges({ statBooks: chunkBooks, statPages: chunk.map(toWirePage) });
+-    await stats.setCursor('push', chunk[chunk.length - 1]!.startTime);
+-    i = end;
+-  }
++  };
++
++  await send(ordinary, 'push');
++  await send(nas, nasKey);
+ }
+ 
+ /**
+@@ -64,12 +85,21 @@ export async function pushStats(stats: StatisticsDb, client: PushClient): Promis
+  * skips rows that share an `updated_at`.
+  */
+ export async function pullStats(stats: StatisticsDb, client: PullClient): Promise<void> {
++  const account = readNasArchiveAccount();
++  const nasKey = `cloud-pull:${account}` as const;
++  let deviceCursor = await stats.getCursor('pull');
++  let nasCursor = account ? await stats.getCursor(nasKey) : 0;
++  let since = account ? Math.min(deviceCursor, nasCursor) : deviceCursor;
+   for (;;) {
+-    const since = await stats.getCursor('pull');
++    if (readNasArchiveAccount() !== account) return;
+     const res = await client.pullChanges(since, 'stats', undefined, undefined, PULL_PAGE);
+-    const wireBooks = (res.statBooks ?? []) as StatBookRecord[];
+-    const wirePages = (res.statPages ?? []) as StatPageRecord[];
+-    if (wireBooks.length === 0 && wirePages.length === 0) break;
++    if (readNasArchiveAccount() !== account) return;
++    const fetchedBooks = (res.statBooks ?? []) as StatBookRecord[];
++    const fetchedPages = (res.statPages ?? []) as StatPageRecord[];
++    const wireBooks = fetchedBooks.filter((row) => canAccessNasHistoryHash(row.book_hash, account));
++    const wirePages = fetchedPages.filter((row) => canAccessNasHistoryHash(row.book_hash, account) &&
++      (row.updated_at_ms ?? 0) > (isNasHistoryHash(row.book_hash) ? nasCursor : deviceCursor));
++    if (!fetchedBooks.length && !fetchedPages.length) break;
+     const books: StatBook[] = wireBooks.map((b) => ({
+       bookMd5: b.book_hash,
+       title: b.title,
+@@ -86,8 +116,16 @@ export async function pullStats(stats: StatisticsDb, client: PullClient): Promis
+     // Advance the cursor to the newest page-event updated_at_ms. Stop when a
+     // page yields no further page-event progress (covers the empty-pages and
+     // the all-books-no-pages cases, and guards against a stalled cursor).
+-    const newest = wirePages.reduce((m, p) => Math.max(m, p.updated_at_ms ?? 0), since);
++    const newest = fetchedPages.reduce((m, p) => Math.max(m, p.updated_at_ms ?? 0), since);
+     if (newest <= since) break;
+-    await stats.setCursor('pull', newest);
++    if (newest > deviceCursor) {
++      deviceCursor = newest;
++      await stats.setCursor('pull', newest);
++    }
++    if (account && newest > nasCursor) {
++      nasCursor = newest;
++      await stats.setCursor(nasKey, newest);
++    }
++    since = newest;
+   }
+ }
+diff --git a/apps/readest-app/src/services/statistics/ttsStatsRecorder.ts b/apps/readest-app/src/services/statistics/ttsStatsRecorder.ts
+index c81e847..8615bc8 100644
+--- a/apps/readest-app/src/services/statistics/ttsStatsRecorder.ts
++++ b/apps/readest-app/src/services/statistics/ttsStatsRecorder.ts
+@@ -346,7 +346,7 @@ export class TtsStatsRecorder {
+     const token = await getAccessToken().catch(() => null);
+     if (!token) return;
+     try {
+-      await pushStats(db, new SyncClient());
++      await pushStats(db, new SyncClient(), await env.getAppService());
+     } catch (err) {
+       console.warn('[stats] failed to push TTS listening events:', err);
+     }
+diff --git a/apps/readest-app/src/store/libraryStore.ts b/apps/readest-app/src/store/libraryStore.ts
+index d979f5f..ba6f5d9 100644
+--- a/apps/readest-app/src/store/libraryStore.ts
++++ b/apps/readest-app/src/store/libraryStore.ts
+@@ -5,6 +5,7 @@ import { BOOK_UNGROUPED_NAME } from '@/services/constants';
+ import { md5Fingerprint } from '@/utils/md5';
+ import { isMainAppWindow } from '@/utils/window';
+ import { getNasArchivePreview } from '@/services/opds/nasArchivePreview';
++import { canViewNasArchiveBook, readNasArchiveAccount } from '@/utils/nasBooks';
+ 
+ interface LibraryState {
+   library: Book[]; // might contain deleted books
+@@ -90,7 +91,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
+   getBookByHash: (hash: string) => {
+     const { library, hashIndex } = get();
+     const idx = hashIndex.get(hash);
+-    const book = idx === undefined ? undefined : library[idx];
++    const stored = idx === undefined ? undefined : library[idx];
++    const book = stored && canViewNasArchiveBook(stored, readNasArchiveAccount()) ? stored : undefined;
+     return book && !book.deletedAt ? book : getNasArchivePreview(hash) ?? book;
+   },
+ 
+@@ -102,6 +104,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
+   setCheckLastOpenBooks: (check) => set({ checkLastOpenBooks: check }),
+   setCheckPendingLaunchLink: (check) => set({ checkPendingLaunchLink: check }),
+   setLibrary: (books) => {
++    const account = readNasArchiveAccount();
++    if (books.some((book) => !canViewNasArchiveBook(book, account))) {
++      books = books.filter((book) => canViewNasArchiveBook(book, account));
++    }
+     const coverThumbnails = new Map(get().coverThumbnails);
+     const liveCoverHashes = new Map(
+       books.filter((book) => !book.deletedAt).map((book) => [book.hash, book.coverHash ?? null]),
+diff --git a/apps/readest-app/src/store/readerStore.ts b/apps/readest-app/src/store/readerStore.ts
+index 524e248..3cd16a3 100644
+--- a/apps/readest-app/src/store/readerStore.ts
++++ b/apps/readest-app/src/store/readerStore.ts
+@@ -1,3 +1,4 @@
++import { canViewNasArchiveBook, readNasArchiveAccount } from '@/utils/nasBooks';
+ import { create } from 'zustand';
+ 
+ import {
+@@ -387,6 +388,11 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
+ 
+       const isFixedLayout =
+         bookDoc.rendition?.layout === 'pre-paginated' || FIXED_LAYOUT_FORMATS.has(book.format);
++      if (!canViewNasArchiveBook(book, readNasArchiveAccount())) {
++        await bookDoc.destroy?.();
++        if (file && 'close' in file && typeof file.close === 'function') await file.close();
++        throw new Error('The active account changed');
++      }
+       const newBookData: BookData = { id, book, file, config, bookDoc, docFormat, isFixedLayout };
+       useBookDataStore.setState((state) => ({
+         booksData: {
+diff --git a/apps/readest-app/src/types/book.ts b/apps/readest-app/src/types/book.ts
+index 68f5fd8..ac9877c 100644
+--- a/apps/readest-app/src/types/book.ts
++++ b/apps/readest-app/src/types/book.ts
+@@ -102,6 +102,7 @@ export interface ImportBookOptions {
+ export interface Book {
+   // if Book is a remote book we just lazy load the book content via url
+   url?: string;
++  nasArchiveOwnerId?: string;
+   // if Book is a transient local book we can load the book content via filePath
+   filePath?: string;
+   // Other on-disk paths that resolved to this same book — a watched folder
+diff --git a/apps/readest-app/src/utils/nasBooks.ts b/apps/readest-app/src/utils/nasBooks.ts
+index f74404d..27c0854 100644
+--- a/apps/readest-app/src/utils/nasBooks.ts
++++ b/apps/readest-app/src/utils/nasBooks.ts
+@@ -1,4 +1,5 @@
+ import type { Book } from '@/types/book';
++import { md5 } from '@/utils/md5';
+ 
+ export const isNasBooksURL = (url: URL, origin: string) =>
+   url.origin === origin && url.pathname.startsWith('/nas-books/');
+@@ -22,6 +23,60 @@ export const isSameOriginNasArchiveURL = (url: string): boolean => {
+ export const isNasArchiveBook = (book?: Book | null): boolean =>
+   !!book?.url && isSameOriginNasArchiveURL(book.url);
+ 
++export const getNasArchiveReference = (url: string): string | undefined => {
++  if (!isSameOriginNasArchiveURL(url)) return;
++  return `${new URL(url).pathname}?dl`;
++};
++
++export const isNasArchiveReference = (reference: unknown): reference is string => {
++  if (typeof reference !== 'string' || !reference.startsWith('/nas-books/')) return false;
++  const origin = 'https://readest.invalid';
++  const url = new URL(reference, origin);
++  return isNasArchiveTransfer(url, origin) && `${url.pathname}?dl` === reference;
++};
++
++export const resolveNasArchiveReference = (reference?: string): string | undefined =>
++  typeof window !== 'undefined' && isNasArchiveReference(reference)
++    ? new URL(reference, window.location.origin).href
++    : undefined;
++
++const NAS_HISTORY_HASH = /^nas_([a-f0-9]{32})_[a-f0-9]{32}$/;
++
++export const getNasArchiveBookHash = (reference: string, ownerId: string) =>
++  `nas_${md5(ownerId)}_${md5(reference)}`;
++
++export const isNasHistoryHash = (hash: string) => NAS_HISTORY_HASH.test(hash);
++
++export const canAccessNasHistoryHash = (hash: string, ownerId: string): boolean => {
++  const scope = NAS_HISTORY_HASH.exec(hash)?.[1];
++  return scope === undefined || scope === md5(ownerId);
++};
++
++export const readNasArchiveAccount = () => {
++  if (typeof window === 'undefined') return '';
++  try {
++    const id = JSON.parse(localStorage.getItem('user') ?? 'null')?.id;
++    return typeof id === 'string' ? id : '';
++  } catch {
++    return '';
++  }
++};
++
++export const NAS_LEGACY_HISTORY_OWNER = 'readest-nas-legacy-history-owner';
++export const NAS_LEGACY_HISTORY_SIGN_IN = 'readest-nas-legacy-history-sign-in';
++
++export const canViewNasArchiveBook = (book: Book, account: string): boolean => {
++  if (!isNasArchiveBook(book)) return true;
++  if (book.nasArchiveOwnerId !== undefined) return book.nasArchiveOwnerId === account;
++  return !account && !localStorage.getItem(NAS_LEGACY_HISTORY_OWNER);
++};
++
++export const canSyncNasArchiveBook = (book: Book, account: string): boolean => {
++  const reference = book.url && getNasArchiveReference(book.url);
++  return !!reference && !!account && book.nasArchiveOwnerId === account &&
++    book.hash === getNasArchiveBookHash(reference, account);
++};
++
+ export const getNasArchiveCoverUrl = (url?: string): string | undefined => {
+   if (!url || !isSameOriginNasArchiveURL(url)) return;
+   const cover = new URL(url);
+diff --git a/apps/readest-app/src/utils/transform.ts b/apps/readest-app/src/utils/transform.ts
+index d46336a..b3eefc6 100644
+--- a/apps/readest-app/src/utils/transform.ts
++++ b/apps/readest-app/src/utils/transform.ts
+@@ -1,3 +1,4 @@
++import { getNasArchiveBookHash, isNasArchiveReference, resolveNasArchiveReference } from '@/utils/nasBooks';
+ import {
+   Book,
+   BookConfig,
+@@ -108,12 +109,16 @@ export const transformBookToDB = (book: unknown, userId: string): DBBook => {
+     updatedAt,
+     deletedAt,
+     uploadedAt,
++    nasArchiveOwnerId,
+   } = book as Book;
++  const nasPath = metadata?.nasArchivePath;
++  const nasSource = nasArchiveOwnerId === userId && isNasArchiveReference(nasPath) &&
++    hash === getNasArchiveBookHash(nasPath, userId) && format === 'CBZ';
+ 
+   return {
+     user_id: userId,
+     book_hash: hash,
+-    meta_hash: metaHash,
++    meta_hash: nasSource ? undefined : metaHash,
+     format,
+     title: sanitizeString(title)!,
+     author: sanitizeString(author)!,
+@@ -136,7 +141,7 @@ export const transformBookToDB = (book: unknown, userId: string): DBBook => {
+     created_at: new Date(createdAt ?? Date.now()).toISOString(),
+     updated_at: new Date(updatedAt ?? Date.now()).toISOString(),
+     deleted_at: deletedAt ? new Date(deletedAt).toISOString() : null,
+-    uploaded_at: uploadedAt ? new Date(uploadedAt).toISOString() : null,
++    uploaded_at: !nasSource && uploadedAt ? new Date(uploadedAt).toISOString() : null,
+   };
+ };
+ 
+@@ -207,6 +212,16 @@ export const transformBookFromDB = (dbBook: DBBook): Book => {
+   if (book.format === 'ABS') {
+     restoreAbsBookFields(book);
+   }
++  const path = book.metadata?.nasArchivePath;
++  if (book.format === 'CBZ' && dbBook.user_id && isNasArchiveReference(path) &&
++      book.hash === getNasArchiveBookHash(path, dbBook.user_id)) {
++    const url = resolveNasArchiveReference(path);
++    if (url) {
++      book.url = url;
++      book.nasArchiveOwnerId = dbBook.user_id;
++      book.metaHash = undefined;
++    }
++  }
+   return book;
+ };
+ 
