@@ -827,10 +827,11 @@
 +};
 --- /dev/null
 +++ b/apps/readest-app/src/services/opds/nasArchivePreview.ts
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,25 @@
 +import type { Book } from '@/types/book';
 +import { md5 } from '@/utils/md5';
 +import { getURLFilename } from '@/utils/path';
++import { getNasArchiveCoverUrl } from '@/utils/nasBooks';
 +
 +const previews = new Map<string, Book>();
 +
@@ -841,6 +842,7 @@
 +    title: title || getURLFilename(url),
 +    author: author || '',
 +    url,
++    coverImageUrl: getNasArchiveCoverUrl(url),
 +    createdAt: Date.now(),
 +    updatedAt: Date.now(),
 +  };
@@ -1248,7 +1250,7 @@
        // took over. Save again from this build the pages the open windows loaded,
 --- /dev/null
 +++ b/apps/readest-app/src/utils/nasBooks.ts
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,76 @@
 +import type { Book } from '@/types/book';
 +
 +export const isNasBooksURL = (url: URL, origin: string) =>
@@ -1272,6 +1274,15 @@
 +
 +export const isNasArchiveBook = (book?: Book | null): boolean =>
 +  !!book?.url && isSameOriginNasArchiveURL(book.url);
++
++export const getNasArchiveCoverUrl = (url?: string): string | undefined => {
++  if (!url || !isSameOriginNasArchiveURL(url)) return;
++  const cover = new URL(url);
++  // Copyparty advertises the full-size OPDS cover at the acquisition URL plus th=jf3.
++  cover.search += '&th=jf3';
++  cover.hash = '';
++  return cover.href;
++};
 +
 +export function createNasArchiveFetcher(): typeof fetch {
 +  let version: string | null = null;
@@ -1340,10 +1351,35 @@
    it('toasts "turn on a provider" and returns false when nothing is enabled', async () => {
 --- a/apps/readest-app/src/__tests__/services/import-metahash.test.ts
 +++ b/apps/readest-app/src/__tests__/services/import-metahash.test.ts
-@@ -158,6 +158,29 @@
+@@ -34,7 +34,7 @@
+ 
+ import { BaseAppService } from '@/services/appService';
+ import { WebAppService } from '@/services/webAppService';
+-import { buildBookLookupIndex, refreshBookMetadata } from '@/services/bookService';
++import { buildBookLookupIndex, generateCoverImageUrl, refreshBookMetadata } from '@/services/bookService';
+ 
+ // Concrete test subclass of BaseAppService with mocked fs
+ class TestAppService extends BaseAppService {
+@@ -158,6 +158,45 @@
      expect(existingBook.metadata).toEqual(TEST_METADATA);
      // metaHash should be set
      expect(existingBook.metaHash).toBe(metaHash);
++  });
++
++  it('uses the NAS catalog thumbnail for an online history item without a saved cover', async () => {
++    const book = makeBook({
++      format: 'CBZ',
++      url: `${window.location.origin}/nas-books/%E6%9C%AC%20A.zip?dl`,
++      downloadedAt: null,
++    });
++    const ctx = { fs: service.getFs(), appPlatform: 'web' as const, localBooksDir: '/Readest/Books' };
++    ctx.fs.getBlobURL.mockResolvedValueOnce(`/Readest/Books/${book.hash}/cover.png`);
++
++    expect(await generateCoverImageUrl(ctx, book)).toBe(
++      `${window.location.origin}/nas-books/%E6%9C%AC%20A.zip?dl&th=jf3`,
++    );
++    ctx.fs.getBlobURL.mockResolvedValueOnce('blob:custom-cover');
++    expect(await generateCoverImageUrl(ctx, book)).toBe('blob:custom-cover');
 +  });
 +
 +  it('keeps online NAS history when importing a file with matching metadata', async () => {
@@ -1481,7 +1517,7 @@
  } from '@/utils/book';
  import type { BookNav } from '@/services/nav';
  import { partialMD5, md5 } from '@/utils/md5';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
++import { getNasArchiveCoverUrl, isNasArchiveBook } from '@/utils/nasBooks';
  import { getBaseFilename, getFilename, stripDuplicateMarker } from '@/utils/path';
  import { BookDoc, DocumentLoader } from '@/libs/document';
  import { hasMediaOverlays } from '@/services/tts/mediaOverlay';
@@ -1493,6 +1529,19 @@
      if (book.metaHash && !book.deletedAt) {
        const key = `${book.metaHash}:${book.format}`;
        const list = byMetaKey.get(key);
+@@ -305,9 +307,9 @@
+ }
+ 
+ export async function generateCoverImageUrl(ctx: CoverContext, book: Book): Promise<string> {
+-  return ctx.appPlatform === 'web'
+-    ? await getCoverImageBlobUrl(ctx, book)
+-    : getCoverImageUrl(ctx, book);
++  if (ctx.appPlatform !== 'web') return getCoverImageUrl(ctx, book);
++  const cover = await getCoverImageBlobUrl(ctx, book);
++  return cover.startsWith('blob:') ? cover : getNasArchiveCoverUrl(book.url) ?? cover;
+ }
+ 
+ function imageToArrayBuffer(
 @@ -444,7 +446,9 @@
            b.format === book.format &&
            (b.metaHash === book.metaHash || (!!stableHash && getStableBookHash(b) === stableHash)),
