@@ -142,18 +142,25 @@ tailnet 内からは認証なしの `http://<oracle-tailscale-ip>:8080/digest.at
 
 ## Synology の二台目 AdGuard Home
 
-Container Manager のProjectとして
-`/volume1/docker/adguard/compose.yaml` を使う。リポジトリ内の正本は
-`deploy/synology-adguardhome/compose.yaml` である。Oracle 側の Nix 設定と正本の
-Compose ファイルは、どちらも AdGuard Home の新しい版へ自動で追従する。Oracle 側は
-nixpkgs の更新で、正本の Compose ファイルは Renovate の PR で新しい版になり、
-どちらも CI が通ると自動マージする。上流の公開から nixpkgs への取り込みまでの間は、
-両者の版が一時的にずれる。実機の版は、Oracle 側を switch し、Synology 側の
-Project を作り直すまで変わらない。Renovate は Synology 上の Project を更新しない
-ため、正本を `/volume1/docker/adguard/compose.yaml` へ反映し、Container Manager で
-Project を作り直して新しいイメージで起動する。DSM 7版Tailscaleのハイブリッド方式は
-`100.71.227.37` 宛のTCP/UDPをloopbackへ転送するため、Container側は
-`127.0.0.1` にだけbindし、LANには公開しない。
+Container Manager のプロジェクトは `/volume1/docker/adguard/compose.yaml` を使います。
+設定ファイルはリポジトリの `deploy/synology-adguardhome/` にあります。
+DNS と同期 API は NAS のループバックと Tailscale IPv4 で待ち受けます。
+Container Manager がコンテナーを起動するときは、Tailscale IP が割り当て済みである必要があります。
+
+### 同期 API の接続制限
+
+TCP 3001 の管理 API を公開する前に、Oracle の Tailscale IPv4 にだけ受信を許す規則を NAS に適用します。
+`adguard-sync-firewall.sh` を `/usr/local/libexec/adguard-sync-firewall` へ、
+`dockerd-adguard-sync.conf` を
+`/etc/systemd/system/pkg-ContainerManager-dockerd.service.d/adguard-sync-firewall.conf` へ配置します。
+root で `systemctl daemon-reload` を実行した後、`/bin/sh /usr/local/libexec/adguard-sync-firewall` で規則をその場で適用します。
+`dockerd` の次回起動時は、コンテナーの復元前に同じ規則を適用します。
+規則の適用が失敗すると `dockerd` の起動は止まります。
+
+規則の適用が成功してから NAS の Compose を更新し、AdGuard のコンテナーを再作成します。
+Renovate はリポジトリのイメージ指定を更新します。NAS の実行イメージを更新する際は、
+Oracle 側とバージョンがずれる場合があるため、反映する版を確認します。
+配備後は Oracle の同期が完了し、ほかの端末から TCP 3001 へ接続できないことを確認します。
 
 1. `/volume1/docker/adguard/data` と `/volume1/docker/adguard/config` を作り、
    同じディレクトリへComposeファイルを置く。
@@ -161,7 +168,8 @@ Project を作り直して新しいイメージで起動する。DSM 7版Tailsca
 3. `/var/lib/AdGuardHome/AdGuardHome.yaml` を
    `/volume1/docker/adguard/config/AdGuardHome.yaml` へ一度だけコピーする。
 4. Oracle側を再開する。
-5. Container ManagerでProjectを起動する。
+5. 上の「同期 API の接続制限」に従い、NAS に規則を適用する。
+6. 規則の適用が成功してから、Container Manager でプロジェクトを起動する。
 
 `AdGuardHome.yaml` だけでDNS・フィルタ・ユーザールールを再現できる。
 `data` はquery log、統計、取得済みフィルタの保存先なので、Synology側では新規に開始する。
