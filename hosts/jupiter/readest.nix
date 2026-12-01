@@ -188,7 +188,7 @@ let
     name = "readest";
     services = rec {
       db = {
-        image = "supabase/postgres:17.12.0.002@sha256:0b64586fb84124b9070525a6528616594a1aa84a75d84cd4c3d43acc8de3ba92";
+        image = "supabase/postgres:17.12.0.006@sha256:1fe65f6411963e7aee04b9bbf4dbec784879cf179e447ca54b040454bb01e6a7";
         restart = "unless-stopped";
         volumes = [
           "${source}/docker/volumes/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro"
@@ -316,7 +316,7 @@ let
         };
       };
       auth = {
-        image = "supabase/gotrue:v2.198.0@sha256:ba8c0c82c574756c835c696df2a2c698020cc408a42034013d3712e34de7964d";
+        image = "supabase/gotrue:v2.199.0@sha256:85c8323c05854ba911a8b2968c513e7e1b4cf7ebf75a30124ae923e7127cf01f";
         restart = "unless-stopped";
         depends_on.db.condition = "service_healthy";
         environment = {
@@ -361,7 +361,7 @@ let
         command = [ "postgrest" ];
       };
       storage = {
-        image = "chrislusf/seaweedfs:4.54@sha256:4b42c212543a0acd4c0e675215ecdcaf62a186ef98def76c7e12701871222d15";
+        image = "chrislusf/seaweedfs:4.56@sha256:01e431db4f26c46be5c9a038e52931e7a067066b4d1fa3cbf08f720481f8466d";
         restart = "unless-stopped";
         environment = {
           AWS_ACCESS_KEY_ID = env "S3_ACCESS_KEY_ID";
@@ -429,7 +429,7 @@ let
         };
       };
       proxy = {
-        image = "nginx:1.31-alpine@sha256:fb4658584bd9a916ffb6f6e365f97c25cfdb2923801f551ea08356e695f14ff7";
+        image = "nginx:1.31-alpine@sha256:7fc0fb4af7bf006aeb31aea88069976060f8f0a0a86b667126742cc17f4e31ae";
         restart = "unless-stopped";
         ports = [ "127.0.0.1:3080:80" ];
         volumes = [
