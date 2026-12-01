@@ -1,10 +1,11 @@
+diff --git a/apps/readest-app/src/__tests__/app/library/bookshelf-item-longpress-select.test.tsx b/apps/readest-app/src/__tests__/app/library/bookshelf-item-longpress-select.test.tsx
+index 243de05ac..a9507a297 100644
 --- a/apps/readest-app/src/__tests__/app/library/bookshelf-item-longpress-select.test.tsx
 +++ b/apps/readest-app/src/__tests__/app/library/bookshelf-item-longpress-select.test.tsx
-@@ -3,18 +3,6 @@
- import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+@@ -5,18 +5,6 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
  
  import type { Book, BooksGroup } from '@/types/book';
--
+ 
 -/**
 - * Issue #5596 — long-pressing a book on Android selected it and then
 - * deselected it again ~100ms later, while the finger was still down.
@@ -16,10 +17,11 @@
 - * `contextmenu` *after* our timer has already fired, the item is toggled
 - * twice by a single press.
 - */
- 
+-
  vi.mock('@tauri-apps/api/menu', () => ({
    Menu: { new: vi.fn(async () => ({ popup: vi.fn(), close: vi.fn() })) },
-@@ -68,17 +56,31 @@
+   MenuItem: { new: vi.fn(async (options: { text: string }) => ({ ...options, close: vi.fn() })) },
+@@ -69,17 +57,31 @@ const book: Book = {
    downloadedAt: 1,
  };
  
@@ -53,14 +55,13 @@
        coverFit='crop'
        isSelectMode={isSelectMode}
        itemSelected={selected}
-@@ -102,11 +104,13 @@
+@@ -103,11 +105,13 @@ const Harness = ({ onToggle }: { onToggle: (id: string) => void }) => {
  };
  
  const getItem = () => screen.getByRole('button', { name: 'Test Book' });
--
--describe('long-press selection on Android (issue #5596)', () => {
 +const touch = { pointerId: 1, pointerType: 'touch', clientX: 50, clientY: 50 };
-+
+ 
+-describe('long-press selection on Android (issue #5596)', () => {
 +describe('bookshelf long-press selection', () => {
    beforeEach(() => {
      vi.clearAllMocks();
@@ -69,51 +70,41 @@
    });
  
    afterEach(() => {
-@@ -114,27 +118,63 @@
+@@ -115,27 +119,63 @@ describe('long-press selection on Android (issue #5596)', () => {
      cleanup();
    });
  
 -  it('selects once when the WebView fires contextmenu after the long-press timer', () => {
--    const onToggle = vi.fn();
--    render(<Harness onToggle={onToggle} />);
--    const item = getItem();
--
--    fireEvent.pointerDown(item, { pointerId: 1, clientX: 50, clientY: 50 });
--    // Our own long-press timer wins the race and selects the book.
--    act(() => void vi.advanceTimersByTime(500));
--    expect(onToggle).toHaveBeenCalledTimes(1);
--
--    // The WebView's native long-press callout lands a moment later, still
--    // within the same press.
--    fireEvent.contextMenu(item, { clientX: 50, clientY: 50 });
--    act(() => void vi.advanceTimersByTime(500));
--
--    expect(onToggle).toHaveBeenCalledTimes(1);
--
--    // Lifting the finger must not count as a tap either.
--    fireEvent.pointerUp(item, { pointerId: 1, clientX: 50, clientY: 50 });
--    act(() => void vi.advanceTimersByTime(500));
--    expect(onToggle).toHaveBeenCalledTimes(1);
 +  it.each([
 +    'before',
 +    'after',
 +  ])('selects once when the Android WebView sends a context menu %s release', (order) => {
-+    const onToggle = vi.fn();
-+    render(<Harness onToggle={onToggle} />);
-+    const item = getItem();
-+
+     const onToggle = vi.fn();
+     render(<Harness onToggle={onToggle} />);
+     const item = getItem();
+ 
+-    fireEvent.pointerDown(item, { pointerId: 1, clientX: 50, clientY: 50 });
+-    // Our own long-press timer wins the race and selects the book.
 +    fireEvent.pointerDown(item, touch);
-+    act(() => void vi.advanceTimersByTime(500));
+     act(() => void vi.advanceTimersByTime(500));
+-    expect(onToggle).toHaveBeenCalledTimes(1);
 +    expect(onToggle).toHaveBeenCalledExactlyOnceWith('hash-1');
-+
+ 
+-    // The WebView's native long-press callout lands a moment later, still
+-    // within the same press.
+-    fireEvent.contextMenu(item, { clientX: 50, clientY: 50 });
 +    if (order === 'after') fireEvent.pointerUp(item, touch);
 +    fireEvent.contextMenu(item, touch);
 +    if (order === 'before') fireEvent.pointerUp(item, touch);
-+    act(() => void vi.advanceTimersByTime(500));
-+
-+    expect(onToggle).toHaveBeenCalledTimes(1);
+     act(() => void vi.advanceTimersByTime(500));
+ 
+     expect(onToggle).toHaveBeenCalledTimes(1);
 +  });
-+
+ 
+-    // Lifting the finger must not count as a tap either.
+-    fireEvent.pointerUp(item, { pointerId: 1, clientX: 50, clientY: 50 });
+-    act(() => void vi.advanceTimersByTime(500));
+-    expect(onToggle).toHaveBeenCalledTimes(1);
 +  it('selects a web book held for 444 ms', () => {
 +    appService.isAndroidApp = false;
 +    const onToggle = vi.fn();
@@ -154,7 +145,7 @@
    });
  
    it('selects once when the WebView fires contextmenu before the long-press timer', () => {
-@@ -142,14 +182,14 @@
+@@ -143,14 +183,14 @@ describe('long-press selection on Android (issue #5596)', () => {
      render(<Harness onToggle={onToggle} />);
      const item = getItem();
  
@@ -162,20 +153,18 @@
 +    fireEvent.pointerDown(item, touch);
      act(() => void vi.advanceTimersByTime(300));
 -    fireEvent.contextMenu(item, { clientX: 50, clientY: 50 });
--    act(() => void vi.advanceTimersByTime(500));
--
--    expect(onToggle).toHaveBeenCalledTimes(1);
--
--    fireEvent.pointerUp(item, { pointerId: 1, clientX: 50, clientY: 50 });
 +    fireEvent.contextMenu(item, touch);
-+    act(() => void vi.advanceTimersByTime(500));
-+
-+    expect(onToggle).toHaveBeenCalledTimes(1);
-+
+     act(() => void vi.advanceTimersByTime(500));
+ 
+     expect(onToggle).toHaveBeenCalledTimes(1);
+ 
+-    fireEvent.pointerUp(item, { pointerId: 1, clientX: 50, clientY: 50 });
 +    fireEvent.pointerUp(item, touch);
      act(() => void vi.advanceTimersByTime(500));
      expect(onToggle).toHaveBeenCalledTimes(1);
    });
+diff --git a/apps/readest-app/src/__tests__/app/library/recent-shelf-select-mode.test.tsx b/apps/readest-app/src/__tests__/app/library/recent-shelf-select-mode.test.tsx
+index b6369462b..31163bf55 100644
 --- a/apps/readest-app/src/__tests__/app/library/recent-shelf-select-mode.test.tsx
 +++ b/apps/readest-app/src/__tests__/app/library/recent-shelf-select-mode.test.tsx
 @@ -1,5 +1,5 @@
@@ -185,7 +174,7 @@
  import { Book } from '@/types/book';
  import { BookMetadata } from '@/libs/document';
  
-@@ -113,7 +113,7 @@
+@@ -113,7 +113,7 @@ describe('RecentShelf select mode', () => {
      expect(toggleSelection).not.toHaveBeenCalled();
    });
  
@@ -194,7 +183,7 @@
      vi.useFakeTimers();
      const onOpenBook = vi.fn();
      const toggleSelection = vi.fn();
-@@ -128,12 +128,35 @@
+@@ -128,12 +128,35 @@ describe('RecentShelf select mode', () => {
      );
  
      const slide = screen.getByRole('button', { name: 'Book aaa' });
@@ -234,11 +223,13 @@
      expect(onOpenBook).not.toHaveBeenCalled();
    });
  
+diff --git a/apps/readest-app/src/app/library/components/BookshelfItem.tsx b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
+index 81ad6918f..d7740d8c1 100644
 --- a/apps/readest-app/src/app/library/components/BookshelfItem.tsx
 +++ b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
-@@ -417,6 +417,9 @@
+@@ -434,6 +434,9 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
        onTap: () => {
-         handleOpenItem();
+         if (!dragActive && !pressWasDragged.current) handleOpenItem();
        },
 +      touch: appService?.hasContextMenu
 +        ? undefined
@@ -246,16 +237,16 @@
        onContextMenu: (e) => {
          if (appService?.hasContextMenu) {
            handleContextMenu({ x: e.clientX, y: e.clientY });
-@@ -425,7 +428,7 @@
+@@ -442,7 +445,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
          }
        },
      },
--    [isSelectMode, handleSelectItem, handleOpenItem, handleContextMenu],
+-    [isSelectMode, handleSelectItem, handleOpenItem, handleContextMenu, dragEnabled, dragActive],
 +    ['hash' in item ? item.hash : item.id],
    );
  
    const handleKeyDown = (e: React.KeyboardEvent) => {
-@@ -479,6 +482,7 @@
+@@ -503,6 +506,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
          }
          style={{
            transition: 'transform 0.2s',
@@ -263,9 +254,11 @@
          }}
          onKeyDown={handleKeyDown}
          onPointerEnter={() => {
+diff --git a/apps/readest-app/src/app/library/components/RecentShelf.tsx b/apps/readest-app/src/app/library/components/RecentShelf.tsx
+index fb2cba0ea..a2da96919 100644
 --- a/apps/readest-app/src/app/library/components/RecentShelf.tsx
 +++ b/apps/readest-app/src/app/library/components/RecentShelf.tsx
-@@ -90,11 +90,14 @@
+@@ -90,11 +90,14 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
    };
  
    // Pointer-based tap, exactly like the grid (`BookItem` stops click
@@ -284,7 +277,7 @@
    );
  
    const handleKeyDown = (e: React.KeyboardEvent) => {
-@@ -117,7 +120,7 @@
+@@ -117,7 +120,7 @@ const RecentSlide: React.FC<RecentSlideProps> = ({
          role='button'
          tabIndex={0}
          aria-label={book.title}
@@ -293,9 +286,11 @@
          onKeyDown={handleKeyDown}
          {...handlers}
        >
+diff --git a/apps/readest-app/src/hooks/useLongPress.ts b/apps/readest-app/src/hooks/useLongPress.ts
+index 9e221e655..14bff0fe5 100644
 --- a/apps/readest-app/src/hooks/useLongPress.ts
 +++ b/apps/readest-app/src/hooks/useLongPress.ts
-@@ -7,7 +7,24 @@
+@@ -7,8 +7,25 @@ interface UseLongPressOptions {
    onCancel?: () => void;
    threshold?: number;
    moveThreshold?: number;
@@ -304,7 +299,7 @@
 +    moveThreshold: number;
 +    contextMenuTriggersLongPress?: boolean;
 +  };
- }
++}
 +
 +interface Press {
 +  pointerId: number;
@@ -312,15 +307,16 @@
 +  y: number;
 +  moveThreshold: number;
 +  triggered: boolean;
-+}
-+
+ }
+ 
 +const movedTooFar = (press: Press, e: React.PointerEvent) =>
 +  Math.abs(e.clientX - press.x) > press.moveThreshold ||
 +  Math.abs(e.clientY - press.y) > press.moveThreshold;
- 
++
  interface UseLongPressResult {
    pressing: boolean;
-@@ -30,148 +47,143 @@
+   handlers: {
+@@ -30,148 +47,143 @@ export const useLongPress = (
      onCancel,
      threshold = 500,
      moveThreshold = 10,
@@ -417,10 +413,9 @@
 -          setPressing(false);
 -        }
 -      }, threshold);
--    },
--    [onLongPress, threshold],
 +      timerRef.current = setTimeout(triggerLongPress, touchOptions?.threshold ?? threshold);
-+    },
+     },
+-    [onLongPress, threshold],
 +    [moveThreshold, threshold, touch, triggerLongPress],
    );
  
@@ -454,20 +449,18 @@
 -          onTap?.();
 -        }
 -      }
--
 +      const press = pressRef.current;
 +      if (!press || e.pointerId !== press.pointerId) return;
-+
+ 
 +      const shouldTap = !press.triggered && !movedTooFar(press, e);
        reset();
 -
 -      pointerEventTimeoutRef.current = setTimeout(() => {
 -        hasPointerEventsRef.current = false;
 -      }, 200);
--    },
--    [onTap, moveThreshold, reset],
 +      if (shouldTap) onTap?.();
-+    },
+     },
+-    [onTap, moveThreshold, reset],
 +    [onTap, reset],
    );
  
@@ -540,9 +533,8 @@
 +        reset();
        }
 -      reset();
--    },
+     },
 -    [onContextMenu, reset],
-+    },
 +    [onContextMenu, reset, touch, triggerLongPress],
    );
  

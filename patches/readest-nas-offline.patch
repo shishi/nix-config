@@ -1,5 +1,5 @@
 diff --git a/apps/readest-app/public/locales/ja/translation.json b/apps/readest-app/public/locales/ja/translation.json
-index 7bf05b6..3f9387a 100644
+index bc6ffc43a..ce119c7e6 100644
 --- a/apps/readest-app/public/locales/ja/translation.json
 +++ b/apps/readest-app/public/locales/ja/translation.json
 @@ -669,7 +669,7 @@
@@ -11,7 +11,7 @@ index 7bf05b6..3f9387a 100644
    "Tags": "タグ",
    "Tag": "タグ",
    "First": "最初",
-@@ -1130,7 +1130,7 @@
+@@ -1128,7 +1128,7 @@
    "{{count}} failed_other": "{{count}}件失敗",
    "(none)": "（なし）",
    "Identifiers": "識別子",
@@ -22,7 +22,7 @@ index 7bf05b6..3f9387a 100644
    "Enable a dictionary in Settings → Language → Dictionaries.": "設定 → 言語 → 辞書 で辞書を有効にしてください。",
 diff --git a/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx b/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx
 new file mode 100644
-index 0000000..048e9d9
+index 000000000..048e9d9a1
 --- /dev/null
 +++ b/apps/readest-app/src/__tests__/app/library/book-item-nas-availability.test.tsx
 @@ -0,0 +1,88 @@
@@ -115,7 +115,7 @@ index 0000000..048e9d9
 +  }
 +});
 diff --git a/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx b/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
-index bef6ad7..30d0439 100644
+index bef6ad72f..30d0439a6 100644
 --- a/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
 +++ b/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
 @@ -104,7 +104,7 @@ describe('PublicationView', () => {
@@ -128,16 +128,17 @@ index bef6ad7..30d0439 100644
      await waitFor(() => expect(onReadArchive).toHaveBeenCalledWith(window.location.origin + href));
      expect(onDownload).not.toHaveBeenCalled();
 diff --git a/apps/readest-app/src/__tests__/hooks/useSync.test.ts b/apps/readest-app/src/__tests__/hooks/useSync.test.ts
-index 124d4bc..90d66ad 100644
+index c61d8f1ec..50ff3286f 100644
 --- a/apps/readest-app/src/__tests__/hooks/useSync.test.ts
 +++ b/apps/readest-app/src/__tests__/hooks/useSync.test.ts
-@@ -1,4 +1,4 @@
+@@ -1,5 +1,5 @@
+ // @vitest-environment happy-dom
 -import { describe, expect, test } from 'vitest';
 +import { afterEach, describe, expect, test } from 'vitest';
  import { countSyncedRecords } from '@/hooks/useSync';
  import type { BookDataRecord } from '@/types/book';
  
-@@ -12,6 +12,8 @@ const rec = (over: Partial<BookDataRecord>): BookDataRecord => ({
+@@ -13,6 +13,8 @@ const rec = (over: Partial<BookDataRecord>): BookDataRecord => ({
  });
  
  describe('countSyncedRecords', () => {
@@ -146,7 +147,7 @@ index 124d4bc..90d66ad 100644
    test('counts only uploaded, non-deleted books', () => {
      const records: BookDataRecord[] = [
        rec({ book_hash: 'a', uploaded_at: '2024-01-01' }), // uploaded → counted
-@@ -22,6 +24,42 @@ describe('countSyncedRecords', () => {
+@@ -23,6 +25,42 @@ describe('countSyncedRecords', () => {
      expect(countSyncedRecords('books', records)).toBe(1);
    });
  
@@ -190,7 +191,7 @@ index 124d4bc..90d66ad 100644
      // configs/notes have no upload concept; count every live (non-deleted) record.
      const records: BookDataRecord[] = [
 diff --git a/apps/readest-app/src/app/library/components/BookItem.tsx b/apps/readest-app/src/app/library/components/BookItem.tsx
-index 5c3d7d6..c60624e 100644
+index cf8a8e45a..352a5974d 100644
 --- a/apps/readest-app/src/app/library/components/BookItem.tsx
 +++ b/apps/readest-app/src/app/library/components/BookItem.tsx
 @@ -1,6 +1,11 @@
@@ -206,7 +207,7 @@ index 5c3d7d6..c60624e 100644
  import {
    LiaCloudUploadAltSolid,
    LiaCloudDownloadAltSolid,
-@@ -36,6 +41,7 @@ interface BookItemProps {
+@@ -37,6 +42,7 @@ interface BookItemProps {
    isSelectMode: boolean;
    bookSelected: boolean;
    transferProgress: number | null;
@@ -214,7 +215,7 @@ index 5c3d7d6..c60624e 100644
    handleBookUpload: (book: Book) => void;
    handleBookDownload: (book: Book, options?: { redownload?: boolean; queued?: boolean }) => void;
    showBookDetailsModal: (book: Book) => void;
-@@ -54,6 +60,7 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -56,6 +62,7 @@ const BookItem: React.FC<BookItemProps> = ({
    isSelectMode,
    bookSelected,
    transferProgress,
@@ -222,7 +223,7 @@ index 5c3d7d6..c60624e 100644
    handleBookUpload,
    handleBookDownload,
    showBookDetailsModal,
-@@ -100,6 +107,7 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -102,6 +109,7 @@ const BookItem: React.FC<BookItemProps> = ({
    // entry is removed once the transfer settles, including at 100%.
    const isTransferring = transferProgress !== null;
    const isIndeterminate = transferProgress === INDETERMINATE_PROGRESS;
@@ -230,7 +231,7 @@ index 5c3d7d6..c60624e 100644
  
    // ABS books track progress in seconds, not pages, so the row shows a
    // duration/remaining-time label instead of ReadingProgress's page percent:
-@@ -163,6 +171,7 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -166,6 +174,7 @@ const BookItem: React.FC<BookItemProps> = ({
            // art — and has no shadows, so the scrim becomes a solid base-100
            // panel with a 1px base-content border and ink-colored content.
            <div
@@ -238,7 +239,7 @@ index 5c3d7d6..c60624e 100644
              className='absolute inset-0 flex items-center justify-center bg-black/40 eink:border eink:border-base-content eink:bg-base-100'
              role='progressbar'
              aria-label={_('Downloading {{title}}', { title: book.title })}
-@@ -179,6 +188,17 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -182,6 +191,17 @@ const BookItem: React.FC<BookItemProps> = ({
              )}
            </div>
          )}
@@ -256,27 +257,28 @@ index 5c3d7d6..c60624e 100644
          {seriesIndex !== undefined && (
            <span className='eink-bordered bg-base-100/90 text-base-content absolute end-1 top-1 rounded-sm px-1 text-[10px] font-semibold leading-4 shadow-sm'>
              #{seriesIndex}
-@@ -330,7 +350,7 @@ const BookItem: React.FC<BookItemProps> = ({
-                 // would render forever and Upload would always fail.
-                 !isFeedBook(book) &&
-                 !isAudiobook(book) &&
--                !isNasArchiveBook(book) &&
-+                !isNasBook &&
-                 (!book.uploadedAt || (book.uploadedAt && !book.downloadedAt)) && (
-                   <button
-                     aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}
+@@ -334,7 +354,7 @@ const BookItem: React.FC<BookItemProps> = ({
+                   // would render forever and Upload would always fail.
+                   !isFeedBook(book) &&
+                   !isAudiobook(book) &&
+-                  !isNasArchiveBook(book) &&
++                  !isNasBook &&
+                   (!book.uploadedAt || (book.uploadedAt && !book.downloadedAt)) && (
+                     <button
+                       aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}
 diff --git a/apps/readest-app/src/app/library/components/BookshelfItem.tsx b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
-index c91ba26..1b99ff6 100644
+index d7740d8c1..241a39586 100644
 --- a/apps/readest-app/src/app/library/components/BookshelfItem.tsx
 +++ b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
-@@ -1,5 +1,5 @@
+@@ -1,6 +1,6 @@
  import clsx from 'clsx';
+ import { useDndContext } from '@dnd-kit/core';
 -import { useCallback, useEffect, useRef, useState } from 'react';
 +import { useCallback, useEffect, useId, useRef, useState } from 'react';
  import { useEnv } from '@/context/EnvContext';
  import { useSettingsStore } from '@/store/settingsStore';
  import { useTranslation } from '@/hooks/useTranslation';
-@@ -13,6 +13,7 @@ import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads'
+@@ -14,6 +14,7 @@ import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads'
  import { getOSPlatform } from '@/utils/misc';
  import { getBookPageCount, getSeriesIndex } from '@/utils/book';
  import { isAudiobook } from '@/utils/audiobook';
@@ -284,8 +286,8 @@ index c91ba26..1b99ff6 100644
  import { throttle } from '@/utils/throttle';
  import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
  import { FILE_REVEAL_LABELS, FILE_REVEAL_PLATFORMS } from '@/utils/os';
-@@ -134,6 +135,11 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
-   const { appService } = useEnv();
+@@ -151,6 +152,11 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+   }, [dragActive]);
    const { settings } = useSettingsStore();
    const { openBook } = useOpenBook({ setLoading, handleBookDownload });
 +  const coverDescriptionId = useId();
@@ -296,15 +298,15 @@ index c91ba26..1b99ff6 100644
  
    const showBookDetailsModal = useCallback(async (book: Book) => {
      handleShowDetailsBook(book);
-@@ -470,6 +476,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
-         )}
+@@ -488,6 +494,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
          role='button'
+         ref={itemRef}
          tabIndex={0}
 +        aria-describedby={availabilityDescriptionId}
          aria-label={
            'format' in item
              ? [
-@@ -501,6 +508,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+@@ -542,6 +549,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
                isSelectMode={isSelectMode}
                bookSelected={itemSelected}
                transferProgress={transferProgress}
@@ -313,7 +315,7 @@ index c91ba26..1b99ff6 100644
                handleBookDownload={handleBookDownload}
                showBookDetailsModal={showBookDetailsModal}
 diff --git a/apps/readest-app/src/app/library/components/RecentShelf.tsx b/apps/readest-app/src/app/library/components/RecentShelf.tsx
-index a2da969..9824e0c 100644
+index a2da96919..9824e0c02 100644
 --- a/apps/readest-app/src/app/library/components/RecentShelf.tsx
 +++ b/apps/readest-app/src/app/library/components/RecentShelf.tsx
 @@ -1,10 +1,11 @@
@@ -359,7 +361,7 @@ index a2da969..9824e0c 100644
              handleBookDownload={handleBookDownload}
              showBookDetailsModal={showBookDetailsModal}
 diff --git a/apps/readest-app/src/app/library/components/TransferQueuePanel.tsx b/apps/readest-app/src/app/library/components/TransferQueuePanel.tsx
-index 988bf5a..c846ac4 100644
+index 988bf5a32..c846ac4af 100644
 --- a/apps/readest-app/src/app/library/components/TransferQueuePanel.tsx
 +++ b/apps/readest-app/src/app/library/components/TransferQueuePanel.tsx
 @@ -1,3 +1,4 @@
@@ -377,7 +379,7 @@ index 988bf5a..c846ac4 100644
    const downloadAllowed = readestStorageActive || getActiveFileSyncBackends(settings).length > 0;
    const booksToDownload = downloadAllowed
 diff --git a/apps/readest-app/src/app/library/hooks/useBooksSync.ts b/apps/readest-app/src/app/library/hooks/useBooksSync.ts
-index 0d67411..071d80d 100644
+index b8623a29e..28c653d5d 100644
 --- a/apps/readest-app/src/app/library/hooks/useBooksSync.ts
 +++ b/apps/readest-app/src/app/library/hooks/useBooksSync.ts
 @@ -1,5 +1,6 @@
@@ -388,7 +390,7 @@ index 0d67411..071d80d 100644
  import { useCallback, useEffect, useRef } from 'react';
  import { Book } from '@/types/book';
  import { useSync } from '@/hooks/useSync';
-@@ -269,8 +270,9 @@ export const useBooksSync = () => {
+@@ -277,8 +278,9 @@ export const useBooksSync = () => {
            matchingBook.updatedAt >= oldBook.updatedAt
              ? { ...oldBook, ...matchingBook, syncedAt: Date.now() }
              : { ...matchingBook, ...oldBook, syncedAt: Date.now() };
@@ -400,7 +402,7 @@ index 0d67411..071d80d 100644
          }
          // Status is resolved by its own timestamp, independent of the row's
          // updatedAt (which page-turn progress dominates) — see #4634.
-@@ -339,17 +341,9 @@ export const useBooksSync = () => {
+@@ -347,17 +349,9 @@ export const useBooksSync = () => {
      appService?.saveLibraryBooks(updatedLibrary);
  
      const bookHashesInLibrary = new Set(updatedLibrary.map((book) => book.hash));
@@ -421,7 +423,7 @@ index 0d67411..071d80d 100644
  
      const processNewBook = async (newBook: Book) => {
 diff --git a/apps/readest-app/src/app/library/utils/libraryUtils.ts b/apps/readest-app/src/app/library/utils/libraryUtils.ts
-index 9ff96c8..95f0f66 100644
+index 5131dde8a..ee7e24d90 100644
 --- a/apps/readest-app/src/app/library/utils/libraryUtils.ts
 +++ b/apps/readest-app/src/app/library/utils/libraryUtils.ts
 @@ -1,3 +1,4 @@
@@ -429,7 +431,7 @@ index 9ff96c8..95f0f66 100644
  import { Book, BooksGroup, ReadingStatus } from '@/types/book';
  import {
    LibraryGroupByType,
-@@ -1196,7 +1197,7 @@ export const getBookContextMenuItemIds = (
+@@ -1375,7 +1376,7 @@ export const getBookContextMenuItemIds = (
    // share dialog uploads before it can hand out a link (issue #5307).
    if (!isFeedBook(book)) {
      if (book.uploadedAt && !book.downloadedAt) ids.push('download');
@@ -439,7 +441,7 @@ index 9ff96c8..95f0f66 100644
      // if the book hasn't been pushed yet.
      if (book.downloadedAt || book.uploadedAt) ids.push('share');
 diff --git a/apps/readest-app/src/app/opds/components/PublicationView.tsx b/apps/readest-app/src/app/opds/components/PublicationView.tsx
-index 379116a..ea3a78c 100644
+index 379116a56..ea3a78c06 100644
 --- a/apps/readest-app/src/app/opds/components/PublicationView.tsx
 +++ b/apps/readest-app/src/app/opds/components/PublicationView.tsx
 @@ -386,9 +386,7 @@ export function PublicationView({
@@ -454,7 +456,7 @@ index 379116a..ea3a78c 100644
                )}
                {acquisitionLinks.map(({ rel, links }) => {
 diff --git a/apps/readest-app/src/app/reader/components/BooksGrid.tsx b/apps/readest-app/src/app/reader/components/BooksGrid.tsx
-index 845ab9d..fc08816 100644
+index c2d39cced..0385a7ef8 100644
 --- a/apps/readest-app/src/app/reader/components/BooksGrid.tsx
 +++ b/apps/readest-app/src/app/reader/components/BooksGrid.tsx
 @@ -1,3 +1,6 @@
@@ -466,20 +468,20 @@ index 845ab9d..fc08816 100644
  
 @@ -8,7 +11,7 @@ import { useSettingsStore } from '@/store/settingsStore';
  import { useReaderStore } from '@/store/readerStore';
- import { useBookProgress } from '@/store/readerProgressStore';
+ import { useReaderProgressStore } from '@/store/readerProgressStore';
  import { useSidebarStore } from '@/store/sidebarStore';
 -import { useBookDataStore } from '@/store/bookDataStore';
 +import { flushPendingLibrarySave, useBookDataStore } from '@/store/bookDataStore';
  import { useTranslation } from '@/hooks/useTranslation';
+ import { useDrag } from '@/hooks/useDrag';
  import { getGridTemplate, getInsetEdges } from '@/utils/grid';
- import { getRendererLayout, isRendererSpread } from '@/utils/duo';
-@@ -169,6 +172,29 @@ const BookCellInner: React.FC<BookCellProps> = ({
+@@ -176,6 +179,29 @@ const BookCellInner: React.FC<BookCellProps> = ({
    const bookData = getBookData(bookKey);
    const config = getConfig(bookKey);
    const { book, bookDoc } = bookData || {};
 +  const nasHash = book && isNasArchiveBook(book) ? book.hash : undefined;
 +  const { envConfig } = useEnv();
-+  const reading = !!progress?.location;
++  const reading = useReaderProgressStore((state) => !!nasHash && !!state.progresses[bookKey]?.location);
 +  useEffect(() => {
 +    if (!nasHash || !reading) return;
 +    const queue = async () => {
@@ -504,7 +506,7 @@ index 845ab9d..fc08816 100644
    // viewInsets/contentInsets stay stable while the user is just turning pages
    // (margins are unchanged) but update when a margin setting changes — even
 diff --git a/apps/readest-app/src/components/metadata/BookDetailView.tsx b/apps/readest-app/src/components/metadata/BookDetailView.tsx
-index 7625c56..c543551 100644
+index 779bad482..b92f7db81 100644
 --- a/apps/readest-app/src/components/metadata/BookDetailView.tsx
 +++ b/apps/readest-app/src/components/metadata/BookDetailView.tsx
 @@ -13,6 +13,7 @@ import {
@@ -515,7 +517,7 @@ index 7625c56..c543551 100644
  import { openExternalUrl } from '@/utils/open';
  import { sanitizeHtml } from '@/utils/sanitize';
  import { getBookGoodreadsQuery, getGoodreadsSearchUrl } from '@/utils/goodreads';
-@@ -160,7 +161,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
+@@ -163,7 +164,7 @@ const BookDetailView: React.FC<BookDetailViewProps> = ({
                </button>
              )}
              {/* A feed book is fileless — there is nothing to push (#5307). */}
@@ -525,7 +527,7 @@ index 7625c56..c543551 100644
                  <MdOutlineCloudUpload className='fill-base-content' />
                </button>
 diff --git a/apps/readest-app/src/context/AuthContext.tsx b/apps/readest-app/src/context/AuthContext.tsx
-index e1aed78..0df5c0f 100644
+index 408707bc8..6ee224ce0 100644
 --- a/apps/readest-app/src/context/AuthContext.tsx
 +++ b/apps/readest-app/src/context/AuthContext.tsx
 @@ -1,5 +1,6 @@
@@ -535,7 +537,7 @@ index e1aed78..0df5c0f 100644
  import { useLibraryStore } from '@/store/libraryStore';
  import { useBookDataStore } from '@/store/bookDataStore';
  import { useReaderStore } from '@/store/readerStore';
-@@ -54,6 +55,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
+@@ -58,6 +59,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
      if (previousAccount.current === user?.id) return;
      previousAccount.current = user?.id;
      const account = user?.id ?? '';
@@ -544,7 +546,7 @@ index e1aed78..0df5c0f 100644
      const books = useBookDataStore.getState();
      const unreadable = new Set(Object.entries(books.booksData)
 diff --git a/apps/readest-app/src/hooks/useSync.ts b/apps/readest-app/src/hooks/useSync.ts
-index 1c97a49..ef0fb6a 100644
+index 3e39e0649..6386433eb 100644
 --- a/apps/readest-app/src/hooks/useSync.ts
 +++ b/apps/readest-app/src/hooks/useSync.ts
 @@ -3,6 +3,7 @@ import { useRouter } from 'next/navigation';
@@ -607,7 +609,7 @@ index 1c97a49..ef0fb6a 100644
  };
  
  const FLOW_KINDS = { books: 'books', configs: 'progress', notes: 'notes' } as const;
-@@ -215,6 +237,13 @@ export function useSync(bookKey?: string) {
+@@ -221,6 +243,13 @@ export function useSync(bookKey?: string) {
      metaHash?: string,
    ) => {
      const account = readNasArchiveAccount();
@@ -621,7 +623,7 @@ index 1c97a49..ef0fb6a 100644
      setSyncing(true);
      setSyncError(null);
  
-@@ -245,9 +274,13 @@ export function useSync(bookKey?: string) {
+@@ -251,9 +280,13 @@ export function useSync(bookKey?: string) {
        if (type === 'books' && account) localStorage.setItem(BOOKS_SYNC_ACCOUNT_KEY, account);
        setSyncResult({ ...syncResult, [type]: records });
        // A pull looks back further than the cursor, so it brings records again.
@@ -638,7 +640,7 @@ index 1c97a49..ef0fb6a 100644
        if (since > 1000 && !records?.length) return 0;
        // For since <= 1000, we set lastSyncedAt to now if no records returned
        const maxTime = records?.length ? computeMaxTimestamp(records) : Date.now();
-@@ -278,7 +311,7 @@ export function useSync(bookKey?: string) {
+@@ -284,7 +317,7 @@ export function useSync(bookKey?: string) {
            }
            break;
        }
@@ -648,7 +650,7 @@ index 1c97a49..ef0fb6a 100644
        console.error(err);
        recordCloudFlow(
 diff --git a/apps/readest-app/src/services/libraryService.ts b/apps/readest-app/src/services/libraryService.ts
-index b9e67b1..f14d209 100644
+index b9e67b1c8..f14d20992 100644
 --- a/apps/readest-app/src/services/libraryService.ts
 +++ b/apps/readest-app/src/services/libraryService.ts
 @@ -1,10 +1,11 @@
@@ -676,7 +678,7 @@ index b9e67b1..f14d209 100644
    });
  
 diff --git a/apps/readest-app/src/services/opds/nasArchiveDownload.ts b/apps/readest-app/src/services/opds/nasArchiveDownload.ts
-index 6923ac8..aac82c1 100644
+index 6923ac89a..aac82c177 100644
 --- a/apps/readest-app/src/services/opds/nasArchiveDownload.ts
 +++ b/apps/readest-app/src/services/opds/nasArchiveDownload.ts
 @@ -148,11 +148,12 @@ export const downloadNasArchive = async (
@@ -737,7 +739,7 @@ index 6923ac8..aac82c1 100644
  };
 diff --git a/apps/readest-app/src/services/sync/cloudBookAvailability.ts b/apps/readest-app/src/services/sync/cloudBookAvailability.ts
 new file mode 100644
-index 0000000..3afcad8
+index 000000000..3afcad82e
 --- /dev/null
 +++ b/apps/readest-app/src/services/sync/cloudBookAvailability.ts
 @@ -0,0 +1,13 @@
@@ -755,7 +757,7 @@ index 0000000..3afcad8
 +  return !!book.uploadedAt || isFeedBook(book);
 +};
 diff --git a/apps/readest-app/src/services/transferManager.ts b/apps/readest-app/src/services/transferManager.ts
-index 279b3a6..bfdd6cb 100644
+index 279b3a626..bfdd6cba2 100644
 --- a/apps/readest-app/src/services/transferManager.ts
 +++ b/apps/readest-app/src/services/transferManager.ts
 @@ -1,3 +1,5 @@
@@ -992,10 +994,10 @@ index 279b3a6..bfdd6cb 100644
      } catch (error) {
        console.error('Failed to load transfer queue:', error);
 diff --git a/apps/readest-app/src/store/readerStore.ts b/apps/readest-app/src/store/readerStore.ts
-index 3cd16a3..34eb3d1 100644
+index d4e78bbbe..297169b2f 100644
 --- a/apps/readest-app/src/store/readerStore.ts
 +++ b/apps/readest-app/src/store/readerStore.ts
-@@ -354,7 +354,11 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
+@@ -375,7 +375,11 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
        if (!bookDoc.metadata.title && file) {
          bookDoc.metadata.title = getBaseFilename(file.name);
        }
@@ -1009,7 +1011,7 @@ index 3cd16a3..34eb3d1 100644
        if (typeof bookDoc.metadata?.language === 'string') {
          if (bookDoc.metadata.language in SUPPORTED_LANGNAMES) {
 diff --git a/apps/readest-app/src/store/transferStore.ts b/apps/readest-app/src/store/transferStore.ts
-index 5179863..ee2a328 100644
+index 517986377..ee2a328a6 100644
 --- a/apps/readest-app/src/store/transferStore.ts
 +++ b/apps/readest-app/src/store/transferStore.ts
 @@ -49,6 +49,7 @@ export interface TransferItem {
@@ -1046,7 +1048,7 @@ index 5179863..ee2a328 100644
  
      set((state) => ({
 diff --git a/apps/readest-app/src/utils/transfer.ts b/apps/readest-app/src/utils/transfer.ts
-index 8a997d7..0404286 100644
+index 8a997d744..0404286ae 100644
 --- a/apps/readest-app/src/utils/transfer.ts
 +++ b/apps/readest-app/src/utils/transfer.ts
 @@ -124,8 +124,10 @@ export const webDownload = async (

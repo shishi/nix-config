@@ -22,8 +22,8 @@ let
   accessTokenLifetime = toString (365 * 24 * 60 * 60);
   # Renovate が上流リリースの tag と commit を一緒に更新するので、この 2 行は隣接させて書く。
   # commit で内容が決まるため、Renovate が計算できない Nix のハッシュは持たない。
-  readestTag = "v0.12.20";
-  readestRev = "28aab23e039a23511bc478c23bf5278daa43cc68";
+  readestTag = "v0.12.26";
+  readestRev = "cefdc9eddc68f7d47cb32d0dd6df387fe5f6e2ca";
   source = builtins.fetchGit {
     url = "https://github.com/readest/readest.git";
     ref = "refs/tags/${readestTag}";
@@ -35,17 +35,8 @@ let
     name = "readest-web-pwa";
     src = source;
     patches = [
-      ../../patches/readest-docker-service-worker.patch
-      ../../patches/readest-pwa-offline-page.patch
       ../../patches/readest-nas-opds-same-origin.patch
       ../../patches/readest-nas-details-view.patch
-      ../../patches/readest-pwa-navigation-cache.patch
-      ../../patches/readest-pwa-resave-reader.patch
-      ../../patches/readest-tts-android-locale.patch
-      ../../patches/readest-tts-ios-silent-audio.patch
-      ../../patches/readest-auth-startup-session.patch
-      ../../patches/readest-auth-request-timeout.patch
-      ../../patches/readest-supabase-js-2.119.patch
       ../../patches/readest-progress-handoff.patch
       ../../patches/readest-nas-archive-access.patch
       ../../patches/readest-library-long-press.patch

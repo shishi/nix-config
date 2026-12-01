@@ -1,42 +1,8 @@
---- a/apps/readest-app/src/app/opds/utils/opdsReq.ts
-+++ b/apps/readest-app/src/app/opds/utils/opdsReq.ts
-@@ -44,7 +44,15 @@
- };
- 
- export const needsProxy = (url: string): boolean => {
--  return isWebAppPlatform() && url.startsWith('http');
-+  if (!isWebAppPlatform() || !url.startsWith('http')) return false;
-+  if (typeof window === 'undefined') return true;
-+
-+  try {
-+    const target = new URL(url);
-+    return target.origin !== window.location.origin || !target.pathname.startsWith('/nas-books/');
-+  } catch {
-+    return true;
-+  }
- };
- 
- /**
-@@ -368,11 +376,14 @@
-   const preemptiveAuth =
-     finalUsername && finalPassword ? createBasicAuth(finalUsername, finalPassword) : null;
- 
--  const fetchURL = useProxy ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders) : cleanUrl;
-+  const routeThroughProxy = useProxy && needsProxy(cleanUrl);
-+  const fetchURL = routeThroughProxy
-+    ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders)
-+    : cleanUrl;
-   const baseHeaders: Record<string, string> = withOriginSuppressed({
-     'User-Agent': READEST_OPDS_USER_AGENT,
-     Accept: 'application/atom+xml, application/xml, text/xml, */*',
--    ...(!useProxy ? normalizedCustomHeaders : {}),
-+    ...(!routeThroughProxy ? normalizedCustomHeaders : {}),
-     ...(options.headers as Record<string, string>),
-   });
-   const headers: Record<string, string> = {
+diff --git a/apps/readest-app/src/__tests__/utils/opds-req.test.ts b/apps/readest-app/src/__tests__/utils/opds-req.test.ts
+index 1f0de03ce..1df7048b7 100644
 --- a/apps/readest-app/src/__tests__/utils/opds-req.test.ts
 +++ b/apps/readest-app/src/__tests__/utils/opds-req.test.ts
-@@ -62,6 +62,14 @@
+@@ -63,6 +63,14 @@ describe('opdsReq', () => {
        expect(needsProxy('https://opds.example.com/feed')).toBe(true);
      });
  
@@ -51,7 +17,7 @@
      it('should return false on native/Tauri platform', () => {
        isWebAppPlatform.mockReturnValue(false);
        expect(needsProxy('http://my-opds-server.local/covers/book.jpg')).toBe(false);
-@@ -160,6 +168,19 @@
+@@ -189,6 +197,19 @@ describe('opdsReq', () => {
        vi.unstubAllGlobals();
      });
  
@@ -71,3 +37,41 @@
      it('sends Basic auth on the first request when credentials are provided', async () => {
        // Servers that allow anonymous access return 200 without a challenge.
        // The credentials must be sent preemptively or the user keeps seeing
+diff --git a/apps/readest-app/src/app/opds/utils/opdsReq.ts b/apps/readest-app/src/app/opds/utils/opdsReq.ts
+index a185d75e1..c4606cc82 100644
+--- a/apps/readest-app/src/app/opds/utils/opdsReq.ts
++++ b/apps/readest-app/src/app/opds/utils/opdsReq.ts
+@@ -44,7 +44,15 @@ const extractCredentialsFromURL = (
+ };
+ 
+ export const needsProxy = (url: string): boolean => {
+-  return isWebAppPlatform() && url.startsWith('http');
++  if (!isWebAppPlatform() || !url.startsWith('http')) return false;
++  if (typeof window === 'undefined') return true;
++
++  try {
++    const target = new URL(url);
++    return target.origin !== window.location.origin || !target.pathname.startsWith('/nas-books/');
++  } catch {
++    return true;
++  }
+ };
+ 
+ const isOnHost = (url: string, domain: string): boolean => {
+@@ -385,11 +393,14 @@ export const fetchWithAuth = async (
+   const preemptiveAuth =
+     finalUsername && finalPassword ? createBasicAuth(finalUsername, finalPassword) : null;
+ 
+-  const fetchURL = useProxy ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders) : cleanUrl;
++  const routeThroughProxy = useProxy && needsProxy(cleanUrl);
++  const fetchURL = routeThroughProxy
++    ? getProxiedURL(cleanUrl, false, normalizedCustomHeaders)
++    : cleanUrl;
+   const baseHeaders: Record<string, string> = withOriginSuppressed({
+     'User-Agent': READEST_OPDS_USER_AGENT,
+     Accept: 'application/atom+xml, application/xml, text/xml, */*',
+-    ...(!useProxy ? normalizedCustomHeaders : {}),
++    ...(!routeThroughProxy ? normalizedCustomHeaders : {}),
+     ...(options.headers as Record<string, string>),
+   });
+   const headers: Record<string, string> = {

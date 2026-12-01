@@ -1,6 +1,8 @@
+diff --git a/apps/readest-app/src/app/opds/components/FeedView.tsx b/apps/readest-app/src/app/opds/components/FeedView.tsx
+index a0369f116..2ad2ec886 100644
 --- a/apps/readest-app/src/app/opds/components/FeedView.tsx
 +++ b/apps/readest-app/src/app/opds/components/FeedView.tsx
-@@ -9,6 +9,8 @@
+@@ -9,6 +9,8 @@ import { PublicationCard } from './PublicationCard';
  import { NavigationCard } from './NavigationCard';
  import { GroupCarousel } from './GroupCarousel';
  import { groupByArray } from '../utils/opdsUtils';
@@ -9,16 +11,16 @@
  
  interface FeedViewProps {
    feed: OPDSFeed;
-@@ -22,6 +24,8 @@
-   /** Identifies the feed; its scroll position survives remounts (open a book, come back). */
+@@ -23,6 +25,8 @@ interface FeedViewProps {
    scrollKey?: string;
  }
-+
-+const nasViewPreferenceKey = 'nasBooksView';
  
++const nasViewPreferenceKey = 'nasBooksView';
++
  const gridClassName = 'grid grid-cols-3 gap-4 px-4 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
  const navigationClassName =
-@@ -104,6 +108,22 @@
+   'grid grid-cols-2 gap-4 px-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 max-[450px]:grid-cols-1';
+@@ -104,6 +108,22 @@ export function FeedView({
    scrollKey,
  }: FeedViewProps) {
    const _ = useTranslation();
@@ -41,7 +43,7 @@
    const linksByRel = useMemo(() => groupByArray(feed.links, (link) => link.rel), [feed.links]);
  
    const pagination = useMemo(() => {
-@@ -142,16 +162,58 @@
+@@ -142,16 +162,58 @@ export function FeedView({
      [feed.publications, baseURL, onPublicationSelect, resolveURL, onGenerateCachedImageUrl],
    );
  
@@ -57,7 +59,6 @@
            <p className='text-base-content/70 text-sm'>{feed.metadata.subtitle}</p>
          )}
        </div>
--
 +      {isNasBooks && (
 +        <div className='join'>
 +          <button
@@ -80,7 +81,7 @@
 +      )}
 +    </div>
 +  );
-+
+ 
 +  if (isNasBooks && details) {
 +    return (
 +      <div className='flex h-full flex-col'>
@@ -105,6 +106,9 @@
        <div className='flex min-h-0 flex-1 gap-6'>
          {/* Facets Sidebar */}
          {hasFacets && (
+diff --git a/apps/readest-app/src/app/opds/components/NasDetailsView.tsx b/apps/readest-app/src/app/opds/components/NasDetailsView.tsx
+new file mode 100644
+index 000000000..da63863f4
 --- /dev/null
 +++ b/apps/readest-app/src/app/opds/components/NasDetailsView.tsx
 @@ -0,0 +1,112 @@
@@ -220,9 +224,11 @@
 +    </section>
 +  );
 +}
+diff --git a/apps/readest-app/src/app/opds/utils/opdsReq.ts b/apps/readest-app/src/app/opds/utils/opdsReq.ts
+index c4606cc82..497c918e2 100644
 --- a/apps/readest-app/src/app/opds/utils/opdsReq.ts
 +++ b/apps/readest-app/src/app/opds/utils/opdsReq.ts
-@@ -43,17 +43,19 @@
+@@ -43,18 +43,20 @@ const extractCredentialsFromURL = (
    return { url };
  };
  
@@ -238,14 +244,13 @@
 +    return target.origin === window.location.origin && target.pathname.startsWith('/nas-books/');
    } catch {
 -    return true;
--  }
--};
 +    return false;
-+  }
-+};
-+
+   }
+ };
+ 
 +export const needsProxy = (url: string): boolean =>
 +  isWebAppPlatform() && url.startsWith('http') && !isSameOriginNasBooksURL(url);
- 
- /**
-  * On iOS/macOS the webview serves the app from the secure `tauri://localhost`
++
+ const isOnHost = (url: string, domain: string): boolean => {
+   try {
+     const { hostname } = new URL(url);

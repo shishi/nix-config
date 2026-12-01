@@ -1,3 +1,5 @@
+diff --git a/apps/readest-app/public/locales/ja/translation.json b/apps/readest-app/public/locales/ja/translation.json
+index cdcfdbb56..bc6ffc43a 100644
 --- a/apps/readest-app/public/locales/ja/translation.json
 +++ b/apps/readest-app/public/locales/ja/translation.json
 @@ -669,6 +669,7 @@
@@ -8,14 +10,38 @@
    "Tags": "タグ",
    "Tag": "タグ",
    "First": "最初",
---- a/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
-+++ b/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
-@@ -79,6 +79,36 @@
-   afterEach(() => {
-     cleanup();
-     vi.clearAllMocks();
+diff --git a/apps/readest-app/src/__tests__/app/library/useBookTransferActions.test.tsx b/apps/readest-app/src/__tests__/app/library/useBookTransferActions.test.tsx
+index 005540cd3..680cff4ce 100644
+--- a/apps/readest-app/src/__tests__/app/library/useBookTransferActions.test.tsx
++++ b/apps/readest-app/src/__tests__/app/library/useBookTransferActions.test.tsx
+@@ -123,6 +123,19 @@ describe('useBookTransferActions upload routing (issue #5062)', () => {
+     expect(ok).toBe(true);
+   });
+ 
++  it('does not upload an online NAS history item', async () => {
++    routing.backends = ['gdrive'];
++    const { result } = setup();
++    const book = makeBook({
++      format: 'CBZ',
++      url: `${window.location.origin}/nas-books/volume.cbz?dl`,
++    });
++
++    expect(await result.current.handleBookUpload(book)).toBe(false);
++    expect(runFileBookUpload).not.toHaveBeenCalled();
++    expect(queueUpload).not.toHaveBeenCalled();
 +  });
 +
+   it('toasts "turn on a provider" and returns false when nothing is enabled', async () => {
+     routing.readestEnabled = false;
+     routing.backends = [];
+diff --git a/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx b/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
+index d50562aee..bef6ad72f 100644
+--- a/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
++++ b/apps/readest-app/src/__tests__/app/opds/publication-view.test.tsx
+@@ -81,6 +81,36 @@ describe('PublicationView', () => {
+     vi.clearAllMocks();
+   });
+ 
 +  it('offers reading a NAS archive before downloading it', async () => {
 +    const onReadArchive = vi.fn(async () => undefined);
 +    const onDownload = vi.fn(async () => null);
@@ -44,9 +70,73 @@
 +    await waitFor(() => expect(onReadArchive).toHaveBeenCalledWith(window.location.origin + href));
 +    expect(onDownload).not.toHaveBeenCalled();
 +    expect(screen.getByRole('button', { name: /^Download/ })).toBeTruthy();
++  });
++
+   it('keeps a Download Again override when a source match opens an existing book', async () => {
+     const onDownload = vi.fn(async () => existingBook);
+ 
+diff --git a/apps/readest-app/src/__tests__/services/import-metahash.test.ts b/apps/readest-app/src/__tests__/services/import-metahash.test.ts
+index 2d29e7eff..24aaa74e0 100644
+--- a/apps/readest-app/src/__tests__/services/import-metahash.test.ts
++++ b/apps/readest-app/src/__tests__/services/import-metahash.test.ts
+@@ -34,7 +34,7 @@ vi.mock('@/libs/storage', () => ({
+ 
+ import { BaseAppService } from '@/services/appService';
+ import { WebAppService } from '@/services/webAppService';
+-import { buildBookLookupIndex, refreshBookMetadata } from '@/services/bookService';
++import { buildBookLookupIndex, generateCoverImageUrl, refreshBookMetadata } from '@/services/bookService';
+ 
+ // Concrete test subclass of BaseAppService with mocked fs
+ class TestAppService extends BaseAppService {
+@@ -160,6 +160,45 @@ describe('importBook metaHash deduplication', () => {
+     expect(existingBook.metaHash).toBe(metaHash);
    });
  
-   it('keeps a Download Again override when a source match opens an existing book', async () => {
++  it('uses the NAS catalog thumbnail for an online history item without a saved cover', async () => {
++    const book = makeBook({
++      format: 'CBZ',
++      url: `${window.location.origin}/nas-books/%E6%9C%AC%20A.zip?dl`,
++      downloadedAt: null,
++    });
++    const ctx = { fs: service.getFs(), appPlatform: 'web' as const, localBooksDir: '/Readest/Books' };
++    ctx.fs.getBlobURL.mockResolvedValueOnce(`/Readest/Books/${book.hash}/cover.png`);
++
++    expect(await generateCoverImageUrl(ctx, book)).toBe(
++      `${window.location.origin}/nas-books/%E6%9C%AC%20A.zip?dl&th=jf3`,
++    );
++    ctx.fs.getBlobURL.mockResolvedValueOnce('blob:custom-cover');
++    expect(await generateCoverImageUrl(ctx, book)).toBe('blob:custom-cover');
++  });
++
++  it('keeps online NAS history when importing a file with matching metadata', async () => {
++    const onlineBook = makeBook({
++      hash: 'nas-history',
++      format: 'CBZ',
++      url: `${window.location.origin}/nas-books/test.cbz?dl`,
++      metaHash: getMetadataHash(TEST_METADATA),
++      downloadedAt: null,
++    });
++    const books = [onlineBook];
++    mockPartialMD5.mockResolvedValue('file-content-hash');
++    mockOpen.mockResolvedValue({
++      book: { metadata: TEST_METADATA, getCover: vi.fn().mockResolvedValue(null) },
++      format: 'CBZ',
++    });
++
++    await service.importBook(new File(['downloaded content'], 'test.cbz'), books);
++
++    expect(books.filter((book) => !book.deletedAt).map((book) => book.hash)).toEqual([
++      'nas-history',
++      'file-content-hash',
++    ]);
++  });
++
+   it('clears file-sync deletion authorization when re-importing the same hash', async () => {
+     const existingBook = makeBook({
+       deletedAt: 100,
+diff --git a/apps/readest-app/src/__tests__/services/nasArchiveDownload.test.ts b/apps/readest-app/src/__tests__/services/nasArchiveDownload.test.ts
+new file mode 100644
+index 000000000..1a320d7cb
 --- /dev/null
 +++ b/apps/readest-app/src/__tests__/services/nasArchiveDownload.test.ts
 @@ -0,0 +1,214 @@
@@ -264,6 +354,149 @@
 +  );
 +  expect(removeEntry).toHaveBeenCalledOnce();
 +});
+diff --git a/apps/readest-app/src/__tests__/services/web-app-service.browser.test.ts b/apps/readest-app/src/__tests__/services/web-app-service.browser.test.ts
+index fbbd7db64..5b52e1ffa 100644
+--- a/apps/readest-app/src/__tests__/services/web-app-service.browser.test.ts
++++ b/apps/readest-app/src/__tests__/services/web-app-service.browser.test.ts
+@@ -61,6 +61,18 @@ describe('WebAppService', () => {
+     expect(service.localBooksDir).toBe('Readest/Books');
+   });
+ 
++  it.each([
++    ['folder/安全 Manual.v2.pdf', undefined, '安全 Manual.v2.pdf'],
++    ['folder/first\\chapter.pdf', undefined, 'first\\chapter.pdf'],
++    ['folder/manual?rev1.pdf', undefined, 'manual?rev1.pdf'],
++    ['folder/Report%20Final.pdf', undefined, 'Report%20Final.pdf'],
++    ['folder/book.pdf', 'Original%20Name.pdf', 'Original%20Name.pdf'],
++  ])('openFile returns the resolved basename for %s', async (path, name, expected) => {
++    await service.fs.writeFile(path!, 'None', new ArrayBuffer(0));
++    const file = await service.fs.openFile(path!, 'None', name);
++    expect(file.name).toBe(expected);
++  });
++
+   fsTests(() => service);
+   libraryTests(() => service);
+   bookTests(() => service, getBookFile);
+diff --git a/apps/readest-app/src/__tests__/services/web-app-service.test.ts b/apps/readest-app/src/__tests__/services/web-app-service.test.ts
+index ef022366f..a8b453e7d 100644
+--- a/apps/readest-app/src/__tests__/services/web-app-service.test.ts
++++ b/apps/readest-app/src/__tests__/services/web-app-service.test.ts
+@@ -97,18 +97,6 @@ describe('WebAppService', () => {
+     vi.restoreAllMocks();
+   });
+ 
+-  test.each([
+-    ['folder/安全 Manual.v2.pdf', undefined, '安全 Manual.v2.pdf'],
+-    ['folder/first\\chapter.pdf', undefined, 'first\\chapter.pdf'],
+-    ['folder/manual?rev1.pdf', undefined, 'manual?rev1.pdf'],
+-    ['folder/Report%20Final.pdf', undefined, 'Report%20Final.pdf'],
+-    ['folder/book.pdf', 'Original%20Name.pdf', 'Original%20Name.pdf'],
+-  ])('openFile returns the resolved basename for %s', async (path, name, expected) => {
+-    vi.spyOn(service.fs, 'readFile').mockResolvedValue(new ArrayBuffer(0));
+-    const file = await service.fs.openFile(path!, 'None', name);
+-    expect(file.name).toBe(expected);
+-  });
+-
+   describe('class properties', () => {
+     test('appPlatform is web', () => {
+       expect(service.appPlatform).toBe('web');
+diff --git a/apps/readest-app/src/__tests__/store/book-data-store.test.ts b/apps/readest-app/src/__tests__/store/book-data-store.test.ts
+index fa9731cca..0582e0704 100644
+--- a/apps/readest-app/src/__tests__/store/book-data-store.test.ts
++++ b/apps/readest-app/src/__tests__/store/book-data-store.test.ts
+@@ -5,7 +5,8 @@ vi.mock('@/services/environment', () => ({
+   isTauriAppPlatform: () => false,
+ }));
+ 
+-vi.mock('@/utils/md5', () => ({
++vi.mock('@/utils/md5', async (importOriginal) => ({
++  ...(await importOriginal<typeof import('@/utils/md5')>()),
+   md5Fingerprint: (value: string) => `md5_${value}`,
+ }));
+ 
+@@ -16,6 +17,7 @@ import { useLibraryStore } from '@/store/libraryStore';
+ import type { EnvConfigType } from '@/services/environment';
+ import type { AppService } from '@/types/system';
+ import type { SystemSettings } from '@/types/settings';
++import { closeNasArchivePreview, openNasArchivePreview } from '@/services/opds/nasArchivePreview';
+ 
+ function makeEnvConfig(appService: Partial<AppService>): EnvConfigType {
+   return {
+@@ -349,6 +351,32 @@ describe('bookDataStore', () => {
+       };
+     }
+ 
++    test('saves the online archive in the library so it can reopen after close', async ({ onTestFinished }) => {
++      vi.stubGlobal('window', { location: new URL('https://catalog.example') });
++      vi.stubGlobal('localStorage', { getItem: () => null });
++      onTestFinished(() => { vi.unstubAllGlobals(); });
++      const url = `${window.location.origin}/nas-books/volume.zip?dl`;
++      const book = openNasArchivePreview(url, 'Volume');
++      useLibraryStore.getState().setLibrary([]);
++      const data = makeBookData(book.hash, { progress: [2, 10] });
++      useBookDataStore.setState({ booksData: { [book.hash]: data } });
++      const saveBookConfig = vi.fn().mockResolvedValue(undefined);
++      const saveLibraryBooks = vi.fn().mockResolvedValue(undefined);
++      const envConfig = makeEnvConfig({ saveBookConfig, saveLibraryBooks });
++
++      try {
++        await useBookDataStore.getState().saveConfig(envConfig, book.hash, data.config!, FAKE_SETTINGS);
++        await flushPendingLibrarySave();
++      } finally {
++        closeNasArchivePreview(book.hash);
++      }
++
++      expect(useLibraryStore.getState().getBookByHash(book.hash)).toMatchObject({ url, progress: [2, 10] });
++      expect(saveLibraryBooks).toHaveBeenCalledWith([
++        expect.objectContaining({ hash: book.hash, progress: [2, 10], downloadedAt: undefined }),
++      ]);
++    });
++
+     test('creates a new library array reference (Zustand change-detection)', async () => {
+       const saveBookConfig = vi.fn().mockResolvedValue(undefined);
+       const saveLibraryBooks = vi.fn().mockResolvedValue(undefined);
+diff --git a/apps/readest-app/src/app/library/components/BookItem.tsx b/apps/readest-app/src/app/library/components/BookItem.tsx
+index 865409659..cf8a8e45a 100644
+--- a/apps/readest-app/src/app/library/components/BookItem.tsx
++++ b/apps/readest-app/src/app/library/components/BookItem.tsx
+@@ -19,6 +19,7 @@ import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
+ import { navigateToLogin } from '@/utils/nav';
+ import { isReadestCloudStorageActive } from '@/services/sync/cloudSyncProvider';
+ import { isFeedBook } from '@/services/rss/feedBookUrl';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { isAudiobook } from '@/utils/audiobook';
+ import { formatAuthors, formatDescription, formatSeries } from '@/utils/book';
+ import { splitDuration } from '@/utils/time';
+@@ -333,6 +334,7 @@ const BookItem: React.FC<BookItemProps> = ({
+                   // would render forever and Upload would always fail.
+                   !isFeedBook(book) &&
+                   !isAudiobook(book) &&
++                  !isNasArchiveBook(book) &&
+                   (!book.uploadedAt || (book.uploadedAt && !book.downloadedAt)) && (
+                     <button
+                       aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}
+diff --git a/apps/readest-app/src/app/library/hooks/useBookTransferActions.ts b/apps/readest-app/src/app/library/hooks/useBookTransferActions.ts
+index 7bdd11c1d..a2e796550 100644
+--- a/apps/readest-app/src/app/library/hooks/useBookTransferActions.ts
++++ b/apps/readest-app/src/app/library/hooks/useBookTransferActions.ts
+@@ -4,6 +4,7 @@ import type { EnvConfigType } from '@/services/environment';
+ import type { AppService } from '@/types/system';
+ import { createProgressThrottle, toProgressPercent, type ProgressPayload } from '@/utils/transfer';
+ import { useTranslation } from '@/hooks/useTranslation';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { eventDispatcher } from '@/utils/event';
+ import { transferManager } from '@/services/transferManager';
+@@ -93,6 +94,7 @@ export const useBookTransferActions = (
+ 
+   const handleBookUpload = useCallback(
+     async (book: Book, _syncBooks = true) => {
++      if (isNasArchiveBook(book)) return false;
+       const settingsNow = useSettingsStore.getState().settings;
+       const backends = getActiveFileSyncBackends(settingsNow);
+       const readest = isReadestCloudEnabled(settingsNow);
+diff --git a/apps/readest-app/src/app/opds/components/PublicationView.tsx b/apps/readest-app/src/app/opds/components/PublicationView.tsx
+index 3b61a7fb3..379116a56 100644
 --- a/apps/readest-app/src/app/opds/components/PublicationView.tsx
 +++ b/apps/readest-app/src/app/opds/components/PublicationView.tsx
 @@ -1,7 +1,7 @@
@@ -275,7 +508,7 @@
  import { useRouter } from 'next/navigation';
  import { IoPricetag } from 'react-icons/io5';
  import { MdArrowDropDown } from 'react-icons/md';
-@@ -22,6 +22,7 @@
+@@ -22,6 +22,7 @@ import { formatDate, formatLanguage } from '@/utils/book';
  import { getImportErrorMessage, ImportError } from '@/services/errors';
  import { eventDispatcher } from '@/utils/event';
  import { navigateToReader } from '@/utils/nav';
@@ -283,7 +516,7 @@
  import { CachedImage } from '@/components/CachedImage';
  import { groupByArray, getOPDSNavLink, formatContributorName } from '../utils/opdsUtils';
  import { getOPDSDescriptionHtml } from '../utils/opdsContent';
-@@ -48,6 +49,7 @@
+@@ -48,6 +49,7 @@ interface PublicationViewProps {
      onProgress?: (progress: { progress: number; total: number }) => void,
    ) => Promise<Book | null | undefined>;
    onStream?: (href: string, count: number, title: string, author: string) => void;
@@ -291,7 +524,7 @@
    onPlayAudio?: (tracks: OpdsAudioTrackLink[], title: string, author: string) => void;
    onGenerateCachedImageUrl: (url: string, cacheVersion?: string) => Promise<string>;
  }
-@@ -60,12 +62,15 @@
+@@ -60,12 +62,15 @@ export function PublicationView({
    onNavigate,
    onDownload,
    onStream,
@@ -307,11 +540,10 @@
    // Seeded from existingBook so users who reopen a publication they've already
    // downloaded see "Open & Read" immediately, without having to re-download.
    // When existingBook later changes (parent switches to a different
-@@ -143,6 +148,14 @@
-   const streamLinks = useMemo(() => {
+@@ -144,6 +149,14 @@ export function PublicationView({
      return (linksByRel.get(REL.STREAM) || []) as OPDSStreamLink[];
    }, [linksByRel]);
-+
+ 
 +  const readArchiveUrl =
 +    onReadArchive && !downloadedBook
 +      ? acquisitionLinks
@@ -319,10 +551,11 @@
 +          .map(({ href }) => (href ? resolveURL(href, baseURL) : ''))
 +          .find(isSameOriginNasArchiveURL)
 +      : undefined;
- 
++
    // Audio is streamed by the player, so it never belongs in the download
    // buttons -- an entry with both (an audiobook plus its ebook) keeps the
-@@ -268,7 +281,7 @@
+   // ebook download and gains a Play action (#6224).
+@@ -268,7 +281,7 @@ export function PublicationView({
        <button
          type='button'
          onClick={onPrimary}
@@ -331,7 +564,7 @@
          className={clsx(
            solid ? SOLID_ACTION : FLAT_ACTION,
            'min-w-20 rounded-l-3xl rounded-r-none px-4',
-@@ -283,7 +296,7 @@
+@@ -283,7 +296,7 @@ export function PublicationView({
            solid ? SOLID_ACTION : FLAT_ACTION,
            'w-10 rounded-l-none rounded-r-3xl px-0',
          )}
@@ -340,7 +573,7 @@
          toggleButton={<MdArrowDropDown size={20} />}
        >
          {formatMenu(menuLinks)}
-@@ -364,6 +377,20 @@
+@@ -364,6 +377,20 @@ export function PublicationView({
  
            {(acquisitionLinks.length > 0 || streamLinks.length > 0 || audioTracks.length > 0) && (
              <div className='flex flex-wrap items-center gap-2'>
@@ -361,7 +594,7 @@
                {acquisitionLinks.map(({ rel, links }) => {
                  const validLinks = links.filter((l) => l.href);
                  if (validLinks.length === 0) return null;
-@@ -400,7 +427,7 @@
+@@ -400,7 +427,7 @@ export function PublicationView({
                          <button
                            type='button'
                            onClick={() => handleActionButton(preferred.href!, preferred.type)}
@@ -370,7 +603,7 @@
                            className={clsx(SOLID_ACTION, 'min-w-20 rounded-3xl px-4')}
                          >
                            {_('Open & Read')}
-@@ -418,7 +445,7 @@
+@@ -418,7 +445,7 @@ export function PublicationView({
                              onClick={() =>
                                handleActionButton(preferred.href!, preferred.type, true)
                              }
@@ -379,7 +612,7 @@
                              className={clsx(FLAT_ACTION, 'min-w-20 rounded-3xl px-4')}
                            >
                              {_('Download Again')}
-@@ -429,8 +456,8 @@
+@@ -429,8 +456,8 @@ export function PublicationView({
                        <button
                          type='button'
                          onClick={() => handleActionButton(preferred.href!, preferred.type)}
@@ -390,7 +623,7 @@
                        >
                          {primaryLabel}
                        </button>
-@@ -445,7 +472,7 @@
+@@ -445,7 +472,7 @@ export function PublicationView({
                          label={_('Download')}
                          className='dropdown-bottom dropdown-center flex justify-center'
                          buttonClassName={clsx(SOLID_ACTION, 'min-w-20 gap-1 rounded-3xl px-4')}
@@ -399,9 +632,11 @@
                          toggleButton={
                            <div className='flex items-center gap-1'>
                              {primaryLabel}
+diff --git a/apps/readest-app/src/app/opds/page.tsx b/apps/readest-app/src/app/opds/page.tsx
+index 6d0d0938b..0616d7889 100644
 --- a/apps/readest-app/src/app/opds/page.tsx
 +++ b/apps/readest-app/src/app/opds/page.tsx
-@@ -10,6 +10,9 @@
+@@ -10,6 +10,9 @@ import { useAuth } from '@/context/AuthContext';
  import { isWebAppPlatform } from '@/services/environment';
  import { recordFlow } from '@/services/sync/dataFlow/log';
  import { downloadFile } from '@/libs/storage';
@@ -411,7 +646,7 @@
  import { Toast } from '@/components/Toast';
  import { useThemeStore } from '@/store/themeStore';
  import { useTranslation } from '@/hooks/useTranslation';
-@@ -599,6 +602,7 @@
+@@ -605,6 +608,7 @@ export default function BrowserPage() {
        onProgress?: (progress: { progress: number; total: number }) => void,
      ) => {
        if (!appService || !libraryLoaded) return;
@@ -419,7 +654,7 @@
        try {
          const url = resolveURL(href, state.baseURL);
          const parsed = parseMediaType(type);
-@@ -634,35 +638,43 @@
+@@ -640,35 +644,43 @@ export default function BrowserPage() {
              }
            }
  
@@ -488,10 +723,10 @@
              recordFlow({
                connector: 'opds',
                direction: 'pull',
-@@ -745,7 +757,11 @@
-               queueOPDSBookUploads(!!user, useSettingsStore.getState().settings, [book]);
-             }
-             setLibrary(library);
+@@ -754,7 +766,11 @@ export default function BrowserPage() {
+             // importBook appended to the store's own array: hand back a new
+             // one so useLibraryFileSync sees the import (#7464).
+             setLibrary([...library]);
 -            appService.saveLibraryBooks(library);
 +            if (releaseArchive) {
 +              await appService.saveLibraryBooks(library);
@@ -501,7 +736,7 @@
              return book;
            } catch (importError) {
              console.error('Import error:', importError);
-@@ -761,6 +777,8 @@
+@@ -770,6 +786,8 @@ export default function BrowserPage() {
            error: e instanceof Error ? e.message : String(e),
          });
          throw e;
@@ -510,12 +745,10 @@
        }
      },
      [
-@@ -772,6 +790,21 @@
-       publication,
-       publicationCoverHref,
+@@ -784,6 +802,21 @@ export default function BrowserPage() {
      ],
-+  );
-+
+   );
+ 
 +  const handleReadArchive = useCallback(
 +    (url: string) => {
 +      if (!libraryLoaded || !isSameOriginNasArchiveURL(url)) return;
@@ -529,10 +762,12 @@
 +      navigateToReader(router, [book.hash]);
 +    },
 +    [libraryLoaded, publication, router],
-   );
- 
++  );
++
    const handleStream = useCallback(
-@@ -1114,11 +1147,6 @@
+     async (href: string, count: number, title: string, author: string) => {
+       if (!appService || !libraryLoaded) return;
+@@ -1124,11 +1157,6 @@ export default function BrowserPage() {
    useEffect(() => {
      let cancelled = false;
  
@@ -544,7 +779,7 @@
      const sourceUrls =
        publication?.links
          .filter((link) => {
-@@ -1126,12 +1154,18 @@
+@@ -1136,12 +1164,18 @@ export default function BrowserPage() {
            return link.href && rels.some((rel) => rel.startsWith(REL.ACQ));
          })
          .map((link) => resolveURL(link.href!, state.baseURL)) ?? [];
@@ -561,10 +796,10 @@
          sourceUrls,
 -        library,
 +        library: acquiredLibrary,
-       }).then((book) => {
-         if (!cancelled && book) setExistingBookForPublication(book);
-       });
-@@ -1259,6 +1293,7 @@
+       })
+         .then((book) => {
+           if (!cancelled && book) setExistingBookForPublication(book);
+@@ -1278,6 +1312,7 @@ export default function BrowserPage() {
              baseURL={state.baseURL}
              existingBook={existingBookForPublication}
              onDownload={handleDownload}
@@ -572,9 +807,11 @@
              onStream={handleStream}
              onPlayAudio={handlePlayAudio}
              resolveURL={resolveURL}
+diff --git a/apps/readest-app/src/app/opds/utils/opdsReq.ts b/apps/readest-app/src/app/opds/utils/opdsReq.ts
+index 497c918e2..94a8c6aa4 100644
 --- a/apps/readest-app/src/app/opds/utils/opdsReq.ts
 +++ b/apps/readest-app/src/app/opds/utils/opdsReq.ts
-@@ -13,6 +13,7 @@
+@@ -13,6 +13,7 @@ import {
    serializeCustomHeaders,
  } from '@/utils/customHeaders';
  import { tlsFetch } from '@/utils/tls';
@@ -582,7 +819,7 @@
  
  const OPDS_PROXY_URL = `${getAPIBaseUrl()}/opds/proxy`;
  const NODE_OPDS_PROXY_URL = `${getNodeAPIBaseUrl()}/opds/proxy`;
-@@ -48,7 +49,7 @@
+@@ -48,7 +49,7 @@ export const isSameOriginNasBooksURL = (url: string): boolean => {
  
    try {
      const target = new URL(url);
@@ -591,6 +828,208 @@
    } catch {
      return false;
    }
+diff --git a/apps/readest-app/src/app/reader/hooks/useFileSync.ts b/apps/readest-app/src/app/reader/hooks/useFileSync.ts
+index ff2c97e3c..08eeaf779 100644
+--- a/apps/readest-app/src/app/reader/hooks/useFileSync.ts
++++ b/apps/readest-app/src/app/reader/hooks/useFileSync.ts
+@@ -5,6 +5,7 @@ import { useBookDataStore } from '@/store/bookDataStore';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useBookProgress } from '@/store/readerProgressStore';
+ import { useSettingsStore } from '@/store/settingsStore';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { useQuotaStats } from '@/hooks/useQuotaStats';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { debounce } from '@/utils/debounce';
+@@ -123,12 +124,13 @@ export const useFileSync = (bookKey: string) => {
+   const progress = useBookProgress(bookKey);
+ 
+   const { userProfilePlan } = useQuotaStats();
++  const localPreview = useBookDataStore((s) => isNasArchiveBook(s.getBookData(bookKey)?.book));
+   // Every enabled third-party backend syncs this book in parallel (#5062);
+   // Readest Cloud's native progress sync is useProgressSync's job, not this
+   // hook's, and runs independently.
+   const activeKinds = useMemo(
+-    () => getActiveFileSyncBackends(settings, userProfilePlan ?? 'free'),
+-    [settings, userProfilePlan],
++    () => (localPreview ? [] : getActiveFileSyncBackends(settings, userProfilePlan ?? 'free')),
++    [localPreview, settings, userProfilePlan],
+   );
+ 
+   /** Flips true on the first local change after a push, false right before each push. */
+@@ -280,7 +282,7 @@ export const useFileSync = (bookKey: string) => {
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [engineKey, appService, envConfig]);
+ 
+-  const isReady = engines.length > 0;
++  const isReady = !localPreview && engines.length > 0;
+ 
+   /**
+    * Notify (once) that a backend's session expired so the user knows to
+diff --git a/apps/readest-app/src/app/reader/hooks/useKOSync.ts b/apps/readest-app/src/app/reader/hooks/useKOSync.ts
+index ca160a368..05af86caa 100644
+--- a/apps/readest-app/src/app/reader/hooks/useKOSync.ts
++++ b/apps/readest-app/src/app/reader/hooks/useKOSync.ts
+@@ -1,4 +1,5 @@
+ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { useEnv } from '@/context/EnvContext';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { useReaderStore } from '@/store/readerStore';
+@@ -96,6 +97,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
+   const _ = useTranslation();
+   const { appService } = useEnv();
+   const { settings } = useSettingsStore();
++  const localPreview = useBookDataStore((s) => isNasArchiveBook(s.getBookData(bookKey)?.book));
+   // Per-field selectors — methods are stable refs, so no subscription churn.
+   const getProgress = useReaderStore((s) => s.getProgress);
+   const getView = useReaderStore((s) => s.getView);
+@@ -149,7 +151,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
+ 
+   useEffect(() => {
+     const config = provider.selectConfig(settings);
+-    if (!config || (provider.createClient && !appService)) {
++    if (localPreview || !config || (provider.createClient && !appService)) {
+       setKOSyncClient(null);
+       return;
+     }
+@@ -158,7 +160,7 @@ export const useKOSync = (bookKey: string, provider: KosyncProgressProvider = ko
+       : new KOSyncClient({ ...config });
+     setKOSyncClient(client);
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+-  }, [settings, provider, checksumMethod, !!appService]);
++  }, [localPreview, settings, provider, checksumMethod, !!appService]);
+ 
+   useEffect(() => {
+     if (previousDocumentDigest.current === documentDigest) return;
+diff --git a/apps/readest-app/src/hooks/useMakeBookAvailable.ts b/apps/readest-app/src/hooks/useMakeBookAvailable.ts
+index 668582bde..805a60a89 100644
+--- a/apps/readest-app/src/hooks/useMakeBookAvailable.ts
++++ b/apps/readest-app/src/hooks/useMakeBookAvailable.ts
+@@ -5,6 +5,7 @@ import { useLibraryStore } from '@/store/libraryStore';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { getActiveFileSyncBackends } from '@/services/sync/cloudSyncProvider';
+ import { isAbsEbook } from '@/utils/audiobook';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ 
+ /**
+  * Whether a third-party file mirror (WebDAV / Google Drive / S3 / OneDrive) is
+@@ -39,7 +40,7 @@ export const useMakeBookAvailable = ({
+ 
+   return useCallback(
+     async (book: Book) => {
+-      if (isAbsEbook(book)) return true;
++      if (isAbsEbook(book) || isNasArchiveBook(book)) return true;
+       // A book with no cloud copy has nothing to fetch; the callers already
+       // handle the case where such a book's local file is gone. `uploadedAt` is
+       // not the whole story for a file backend: it is stamped by the sync engine,
+diff --git a/apps/readest-app/src/hooks/useSync.ts b/apps/readest-app/src/hooks/useSync.ts
+index 8abff560c..525a97cb1 100644
+--- a/apps/readest-app/src/hooks/useSync.ts
++++ b/apps/readest-app/src/hooks/useSync.ts
+@@ -15,6 +15,8 @@ import { DBBook, DBBookConfig, DBBookNote } from '@/types/records';
+ import { Book, BookConfig, BookDataRecord, BookNote } from '@/types/book';
+ import { navigateToLogin } from '@/utils/nav';
+ import { useReaderStore } from '@/store/readerStore';
++import { useLibraryStore } from '@/store/libraryStore';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ 
+ const transformsFromDB = {
+   books: transformBookFromDB,
+@@ -340,8 +342,9 @@ export function useSync(bookKey?: string) {
+     async (books?: Book[], op: SyncOp = 'both', since?: number) => {
+       if (!lastSyncedAtInited) return;
+       if (!isSyncCategoryEnabled('book')) return;
+-      if ((op === 'push' || op === 'both') && books?.length) {
+-        await pushChanges({ books });
++      if (op === 'push' || op === 'both') {
++        const syncableBooks = books?.filter((book) => !isNasArchiveBook(book));
++        if (syncableBooks?.length) await pushChanges({ books: syncableBooks });
+       }
+       if (op === 'pull' || op === 'both') {
+         return await pullChanges(
+@@ -359,6 +362,7 @@ export function useSync(bookKey?: string) {
+ 
+   const syncConfigs = useCallback(
+     async (bookConfigs?: BookConfig[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
++      if (bookId && isNasArchiveBook(useLibraryStore.getState().getBookByHash(bookId))) return;
+       if (!bookId && !lastSyncedAtInited) return;
+       if (!isSyncCategoryEnabled('progress')) return;
+       let writtenConfigs: BookConfig[] | undefined;
+@@ -389,6 +393,7 @@ export function useSync(bookKey?: string) {
+ 
+   const syncNotes = useCallback(
+     async (bookNotes?: BookNote[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
++      if (bookId && isNasArchiveBook(useLibraryStore.getState().getBookByHash(bookId))) return;
+       if (!lastSyncedAtInited) return;
+       if (!isSyncCategoryEnabled('note')) return;
+       let pushed: boolean | undefined;
+diff --git a/apps/readest-app/src/services/bookService.ts b/apps/readest-app/src/services/bookService.ts
+index 7a599014a..eec828f70 100644
+--- a/apps/readest-app/src/services/bookService.ts
++++ b/apps/readest-app/src/services/bookService.ts
+@@ -28,6 +28,7 @@ import {
+ } from '@/utils/book';
+ import type { BookNav } from '@/services/nav';
+ import { partialMD5, md5 } from '@/utils/md5';
++import { getNasArchiveCoverUrl, isNasArchiveBook } from '@/utils/nasBooks';
+ import { getBaseFilename, getFilename, stripDuplicateMarker } from '@/utils/path';
+ import { BookDoc, DocumentLoader } from '@/libs/document';
+ import { hasMediaOverlays } from '@/services/tts/mediaOverlay';
+@@ -94,6 +95,7 @@ export function buildBookLookupIndex(books: Book[], osPlatform?: OsPlatform): Bo
+   const byFilePath = new Map<string, Book>();
+   for (const book of books) {
+     byHash.set(book.hash, book);
++    if (isNasArchiveBook(book)) continue;
+     if (book.metaHash && !book.deletedAt) {
+       const key = `${book.metaHash}:${book.format}`;
+       const list = byMetaKey.get(key);
+@@ -305,9 +307,9 @@ export async function getCachedImageUrl(ctx: CoverContext, pathOrUrl: string): P
+ }
+ 
+ export async function generateCoverImageUrl(ctx: CoverContext, book: Book): Promise<string> {
+-  return ctx.appPlatform === 'web'
+-    ? await getCoverImageBlobUrl(ctx, book)
+-    : getCoverImageUrl(ctx, book);
++  if (ctx.appPlatform !== 'web') return getCoverImageUrl(ctx, book);
++  const cover = await getCoverImageBlobUrl(ctx, book);
++  return cover.startsWith('blob:') ? cover : getNasArchiveCoverUrl(book.url) ?? cover;
+ }
+ 
+ function imageToArrayBuffer(
+@@ -444,7 +446,9 @@ export async function mergeBooks(
+           b.format === book.format &&
+           (b.metaHash === book.metaHash || (!!stableHash && getStableBookHash(b) === stableHash)),
+       );
+-  const duplicates = [...new Set(candidates)].filter((b) => !b.deletedAt && b !== book);
++  const duplicates = [...new Set(candidates)].filter(
++    (b) => !b.deletedAt && b !== book && !isNasArchiveBook(b),
++  );
+   if (duplicates.length === 0) return undefined;
+ 
+   const allCandidates = [book, ...duplicates];
+@@ -778,7 +782,9 @@ export async function importBook(
+         const metaKey = `${metaHash}:${format}`;
+         let firstMatch = lookupIndex
+           ? (lookupIndex.byMetaKey.get(metaKey) ?? []).find((b) => !b.deletedAt)
+-          : books.find((b) => b.metaHash === metaHash && b.format === format && !b.deletedAt);
++          : books.find(
++              (b) => b.metaHash === metaHash && b.format === format && !b.deletedAt && !isNasArchiveBook(b),
++            );
+         // The metaHash of a calibre-built file moves with every export, so a
+         // re-downloaded update of a book already in the library misses above
+         // (issue #5959). Retry on the hash that leaves those throwaway
+@@ -788,7 +794,7 @@ export async function importBook(
+           firstMatch = lookupIndex
+             ? (lookupIndex.byStableKey.get(stableKey) ?? []).find((b) => !b.deletedAt)
+             : books.find(
+-                (b) => !b.deletedAt && b.format === format && getStableBookHash(b) === stableHash,
++                (b) => !b.deletedAt && b.format === format && !isNasArchiveBook(b) && getStableBookHash(b) === stableHash,
+               );
+         }
+         if (firstMatch) {
+diff --git a/apps/readest-app/src/services/opds/nasArchiveDownload.ts b/apps/readest-app/src/services/opds/nasArchiveDownload.ts
+new file mode 100644
+index 000000000..6923ac89a
 --- /dev/null
 +++ b/apps/readest-app/src/services/opds/nasArchiveDownload.ts
 @@ -0,0 +1,231 @@
@@ -825,6 +1264,9 @@
 +    throw error;
 +  }
 +};
+diff --git a/apps/readest-app/src/services/opds/nasArchivePreview.ts b/apps/readest-app/src/services/opds/nasArchivePreview.ts
+new file mode 100644
+index 000000000..2a8d2792f
 --- /dev/null
 +++ b/apps/readest-app/src/services/opds/nasArchivePreview.ts
 @@ -0,0 +1,25 @@
@@ -853,230 +1295,69 @@
 +export const getNasArchivePreview = (hash: string) => previews.get(hash);
 +
 +export const closeNasArchivePreview = (hash: string) => previews.delete(hash);
---- a/apps/readest-app/src/hooks/useSync.ts
-+++ b/apps/readest-app/src/hooks/useSync.ts
-@@ -15,6 +15,8 @@
- import { Book, BookConfig, BookDataRecord, BookNote } from '@/types/book';
- import { navigateToLogin } from '@/utils/nav';
- import { useReaderStore } from '@/store/readerStore';
-+import { useLibraryStore } from '@/store/libraryStore';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
+diff --git a/apps/readest-app/src/services/opds/sourceMap.ts b/apps/readest-app/src/services/opds/sourceMap.ts
+index eb2c07ab6..f530b2b4b 100644
+--- a/apps/readest-app/src/services/opds/sourceMap.ts
++++ b/apps/readest-app/src/services/opds/sourceMap.ts
+@@ -1,6 +1,7 @@
+ import type { Book } from '@/types/book';
+ import type { DatabaseService } from '@/types/database';
+ import type { AppService } from '@/types/system';
++import { isSameOriginNasArchiveURL } from '@/utils/nasBooks';
  
- const transformsFromDB = {
-   books: transformBookFromDB,
-@@ -334,8 +336,9 @@
-     async (books?: Book[], op: SyncOp = 'both', since?: number) => {
-       if (!lastSyncedAtInited) return;
-       if (!isSyncCategoryEnabled('book')) return;
--      if ((op === 'push' || op === 'both') && books?.length) {
--        await pushChanges({ books });
-+      if (op === 'push' || op === 'both') {
-+        const syncableBooks = books?.filter((book) => !isNasArchiveBook(book));
-+        if (syncableBooks?.length) await pushChanges({ books: syncableBooks });
-       }
-       if (op === 'pull' || op === 'both') {
-         return await pullChanges(
-@@ -353,6 +356,7 @@
+ // One connection at a time. On web opds.db is a single OPFS file with one
+ // exclusive access handle, and auto-download looks up and records sources for
+@@ -50,15 +51,20 @@ export const findBookByOPDSSources = async (
+   const sourceUrls = Array.from(new Set(input.sourceUrls.filter(Boolean)));
+   if (!input.catalogId || sourceUrls.length === 0 || input.library.length === 0) return null;
  
-   const syncConfigs = useCallback(
-     async (bookConfigs?: BookConfig[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
-+      if (bookId && isNasArchiveBook(useLibraryStore.getState().getBookByHash(bookId))) return;
-       if (!bookId && !lastSyncedAtInited) return;
-       if (!isSyncCategoryEnabled('progress')) return;
-       let writtenConfigs: BookConfig[] | undefined;
-@@ -383,6 +387,7 @@
- 
-   const syncNotes = useCallback(
-     async (bookNotes?: BookNote[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
-+      if (bookId && isNasArchiveBook(useLibraryStore.getState().getBookByHash(bookId))) return;
-       if (!lastSyncedAtInited) return;
-       if (!isSyncCategoryEnabled('note')) return;
-       let pushed: boolean | undefined;
---- a/apps/readest-app/src/store/bookDataStore.ts
-+++ b/apps/readest-app/src/store/bookDataStore.ts
-@@ -4,6 +4,7 @@
- import { EnvConfigType } from '@/services/environment';
- import { BookDoc } from '@/libs/document';
- import { useLibraryStore } from './libraryStore';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
- 
- // Throttle library.json writes triggered by per-book saveConfig.
- //
-@@ -148,24 +149,26 @@
-     settings: SystemSettings,
-   ) => {
-     const appService = await envConfig.getAppService();
--    const { library, hashIndex, setLibrary } = useLibraryStore.getState();
-+    const { library, hashIndex, getBookByHash, setLibrary } = useLibraryStore.getState();
-     const hash = bookKey.split('-')[0]!;
-     const idx = hashIndex.get(hash);
--    if (idx === undefined) return;
-+    const original = getBookByHash(hash);
-+    if (!original) return;
- 
-     // Immutably move the book to the front of the library with updated
-     // progress and timestamps. We do NOT mutate the existing book object or
-     // the existing library array — Zustand subscribers see fresh references
-     // and the visibleLibrary cache stays in sync via setLibrary's full update.
-     const now = Date.now();
--    const original = library[idx]!;
-     const updatedBook: Book = {
-       ...original,
-       progress: config.progress,
-       updatedAt: now,
--      downloadedAt: original.downloadedAt || now,
-+      downloadedAt: isNasArchiveBook(original) ? original.downloadedAt : original.downloadedAt || now,
-     };
--    const newLibrary = [updatedBook, ...library.slice(0, idx), ...library.slice(idx + 1)];
-+    const newLibrary = idx === undefined
-+      ? [updatedBook, ...library]
-+      : [updatedBook, ...library.slice(0, idx), ...library.slice(idx + 1)];
-     setLibrary(newLibrary);
- 
-     // Refresh updatedAt immutably via the store rather than mutating the
---- a/apps/readest-app/src/store/libraryStore.ts
-+++ b/apps/readest-app/src/store/libraryStore.ts
-@@ -4,6 +4,7 @@
- import { BOOK_UNGROUPED_NAME } from '@/services/constants';
- import { md5Fingerprint } from '@/utils/md5';
- import { isMainAppWindow } from '@/utils/window';
-+import { getNasArchivePreview } from '@/services/opds/nasArchivePreview';
- 
- interface LibraryState {
-   library: Book[]; // might contain deleted books
-@@ -89,7 +90,8 @@
-   getBookByHash: (hash: string) => {
-     const { library, hashIndex } = get();
-     const idx = hashIndex.get(hash);
--    return idx !== undefined ? library[idx] : undefined;
-+    const book = idx === undefined ? undefined : library[idx];
-+    return book && !book.deletedAt ? book : getNasArchivePreview(hash) ?? book;
-   },
- 
-   setCurrentBookshelf: (bookshelf: Book[]) => {
-@@ -136,8 +138,8 @@
-   updateBookProgress: (hash, progress, readingStatus) => {
-     const { library, hashIndex } = get();
-     const idx = hashIndex.get(hash);
--    if (idx === undefined) return;
--    const book = library[idx]!;
-+    const book = get().getBookByHash(hash);
-+    if (!book) return;
-     const statusChanged = readingStatus !== book.readingStatus;
-     const updatedBook: Book = {
-       ...book,
-@@ -146,6 +148,10 @@
-       readingStatusUpdatedAt: statusChanged ? Date.now() : book.readingStatusUpdatedAt,
-       updatedAt: Date.now(),
-     };
-+    if (idx === undefined || library[idx] !== book) {
-+      Object.assign(book, updatedBook);
-+      return;
-+    }
-     const newLibrary = library.slice();
-     newLibrary[idx] = updatedBook;
-     set({
---- a/apps/readest-app/src/store/readerStore.ts
-+++ b/apps/readest-app/src/store/readerStore.ts
-@@ -21,6 +21,8 @@
-   parsePseStreamFileName,
- } from '@/services/opds/pseStream';
- import type { FileSystem } from '@/types/system';
-+import { closeNasArchivePreview } from '@/services/opds/nasArchivePreview';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
- import { isFeedBookUrl, parseFeedBookUrl } from '@/services/rss/feedBookUrl';
- import { openFeedBookDoc } from '@/services/rss/feedReader';
- import { computeBookNav, hydrateBookNav, isBookNavCacheCurrent, updateToc } from '@/services/nav';
-@@ -166,7 +168,16 @@
-     const id = key.split('-')[0]!;
-     if (Object.keys(get().viewStates).some((k) => k.split('-')[0] === id)) return;
-     const book = useLibraryStore.getState().getBookByHash(id);
--    if (book && isAbsEbook(book)) useBookDataStore.getState().clearBookData(id);
-+    closeNasArchivePreview(id);
-+    if (isNasArchiveBook(book)) {
-+      const previewFile = useBookDataStore.getState().getBookData(id)?.file;
-+      if (previewFile && 'close' in previewFile && typeof previewFile.close === 'function') {
-+        void previewFile.close();
-+      }
-+      useBookDataStore.getState().clearBookData(id);
-+    } else if (book && isAbsEbook(book)) {
-+      useBookDataStore.getState().clearBookData(id);
-+    }
-   },
-   getViewState: (key: string) => get().viewStates[key] || null,
-   // Closed books keep their keys but drop their view states; failed ones load again.
---- a/apps/readest-app/src/app/reader/hooks/useFileSync.ts
-+++ b/apps/readest-app/src/app/reader/hooks/useFileSync.ts
-@@ -5,6 +5,7 @@
- import { useReaderStore } from '@/store/readerStore';
- import { useBookProgress } from '@/store/readerProgressStore';
- import { useSettingsStore } from '@/store/settingsStore';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
- import { useQuotaStats } from '@/hooks/useQuotaStats';
- import { useTranslation } from '@/hooks/useTranslation';
- import { debounce } from '@/utils/debounce';
-@@ -123,12 +124,13 @@
-   const progress = useBookProgress(bookKey);
- 
-   const { userProfilePlan } = useQuotaStats();
-+  const localPreview = useBookDataStore((s) => isNasArchiveBook(s.getBookData(bookKey)?.book));
-   // Every enabled third-party backend syncs this book in parallel (#5062);
-   // Readest Cloud's native progress sync is useProgressSync's job, not this
-   // hook's, and runs independently.
-   const activeKinds = useMemo(
--    () => getActiveFileSyncBackends(settings, userProfilePlan ?? 'free'),
--    [settings, userProfilePlan],
-+    () => (localPreview ? [] : getActiveFileSyncBackends(settings, userProfilePlan ?? 'free')),
-+    [localPreview, settings, userProfilePlan],
++  const nasSourceUrls = sourceUrls.filter(isSameOriginNasArchiveURL);
++  const nasSourceMatch = nasSourceUrls.length > 0
++    ? `OR source_url IN (${nasSourceUrls.map(() => '?').join(', ')})`
++    : '';
+   const rows = await withOPDSDb(appService, (db) =>
+     db.select<{ book_hash: string }>(
+       `
+         SELECT book_hash
+         FROM opds_source_mappings
+-        WHERE catalog_id = ?
+-          AND source_url IN (${sourceUrls.map(() => '?').join(', ')})
++        WHERE (catalog_id = ? AND source_url IN (${sourceUrls.map(() => '?').join(', ')}))
++          ${nasSourceMatch}
++        ORDER BY (catalog_id = ?) DESC
+       `,
+-      [input.catalogId, ...sourceUrls],
++      [input.catalogId, ...sourceUrls, ...nasSourceUrls, input.catalogId],
+     ),
    );
- 
-   /** Flips true on the first local change after a push, false right before each push. */
-@@ -280,7 +282,7 @@
-     // eslint-disable-next-line react-hooks/exhaustive-deps
-   }, [engineKey, appService, envConfig]);
- 
--  const isReady = engines.length > 0;
-+  const isReady = !localPreview && engines.length > 0;
- 
-   /**
-    * Notify (once) that a backend's session expired so the user knows to
---- a/apps/readest-app/src/app/reader/hooks/useKOSync.ts
-+++ b/apps/readest-app/src/app/reader/hooks/useKOSync.ts
-@@ -1,4 +1,5 @@
- import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+   return (
+diff --git a/apps/readest-app/src/services/sync/file/engine.ts b/apps/readest-app/src/services/sync/file/engine.ts
+index 16f282dd6..382ec2b09 100644
+--- a/apps/readest-app/src/services/sync/file/engine.ts
++++ b/apps/readest-app/src/services/sync/file/engine.ts
+@@ -1,6 +1,7 @@
+ import { Book, BookConfig, BookNote } from '@/types/book';
+ import type { ProgressHandler } from '@/utils/transfer';
+ import { isAudiobook } from '@/utils/audiobook';
 +import { isNasArchiveBook } from '@/utils/nasBooks';
- import { useEnv } from '@/context/EnvContext';
- import { useSettingsStore } from '@/store/settingsStore';
- import { useReaderStore } from '@/store/readerStore';
-@@ -95,6 +96,7 @@
-   const _ = useTranslation();
-   const { appService } = useEnv();
-   const { settings } = useSettingsStore();
-+  const localPreview = useBookDataStore((s) => isNasArchiveBook(s.getBookData(bookKey)?.book));
-   // Per-field selectors — methods are stable refs, so no subscription churn.
-   const getProgress = useReaderStore((s) => s.getProgress);
-   const getView = useReaderStore((s) => s.getView);
-@@ -126,7 +128,7 @@
- 
-   useEffect(() => {
-     const config = provider.selectConfig(settings);
--    if (!config || (provider.createClient && !appService)) {
-+    if (localPreview || !config || (provider.createClient && !appService)) {
-       setKOSyncClient(null);
-       return;
-     }
-@@ -135,7 +137,7 @@
-       : new KOSyncClient({ ...config });
-     setKOSyncClient(client);
-     // eslint-disable-next-line react-hooks/exhaustive-deps
--  }, [settings, provider, checksumMethod, !!appService]);
-+  }, [localPreview, settings, provider, checksumMethod, !!appService]);
- 
-   useEffect(() => {
-     if (previousDocumentDigest.current === documentDigest) return;
+ import { FileHead, FileSyncError, FileSyncProvider } from './provider';
+ import { LocalStore } from './localStore';
+ import {
+@@ -551,7 +552,8 @@ export class FileSyncEngine {
+    * Single-book failures are caught and counted so one bad apple never aborts
+    * the rest of the library.
+    */
+-  async syncLibrary(books: Book[], options: SyncLibraryOptions): Promise<SyncLibraryResult> {
++  async syncLibrary(library: Book[], options: SyncLibraryOptions): Promise<SyncLibraryResult> {
++    const books = library.filter((book) => !isNasArchiveBook(book));
+     const result: SyncLibraryResult = {
+       totalBooks: books.length,
+       configsUploaded: 0,
+diff --git a/apps/readest-app/src/services/webAppService.ts b/apps/readest-app/src/services/webAppService.ts
+index 5707dc944..ae71149e8 100644
 --- a/apps/readest-app/src/services/webAppService.ts
 +++ b/apps/readest-app/src/services/webAppService.ts
-@@ -5,6 +5,7 @@
+@@ -5,6 +5,7 @@ import { getOSPlatform, isValidURL } from '@/utils/misc';
  import { isSafariBrowser } from '@/utils/ua';
  import { getPathFilename, getURLFilename } from '@/utils/path';
  import { RemoteFile } from '@/utils/file';
@@ -1084,7 +1365,7 @@
  import { detectViewTransitionGroup, detectViewTransitionsAPI } from '@/utils/viewTransition';
  import { isPWA } from './environment';
  import { BaseAppService } from './appService';
-@@ -56,6 +57,20 @@
+@@ -56,6 +57,20 @@ async function openIndexedDB(): Promise<IDBDatabase> {
    });
  }
  
@@ -1105,7 +1386,7 @@
  const indexedDBFileSystem: FileSystem = {
    resolvePath,
    async getPrefix(base: BaseDir) {
-@@ -84,15 +99,17 @@
+@@ -84,15 +99,17 @@ const indexedDBFileSystem: FileSystem = {
    },
    async openFile(path: string, base: BaseDir, filename?: string, fetcher?: typeof fetch) {
      if (isValidURL(path)) {
@@ -1125,7 +1406,7 @@
        return new File([content], filename || getPathFilename(path));
      }
    },
-@@ -110,70 +127,47 @@
+@@ -110,70 +127,47 @@ const indexedDBFileSystem: FileSystem = {
          const data = getRequest.result;
          if (data) {
            store.put({ path: dstFp, content: data.content });
@@ -1195,14 +1476,13 @@
 -
 -    if (content instanceof File) {
 -      content = await content.arrayBuffer();
--    }
 +    let stored: StoredFileContent = content;
 +    if (content instanceof RemoteFile) {
 +      stored = await content.arrayBuffer();
 +    } else if (content instanceof File) {
 +      // A selected or temporary File may still reference its original path in IndexedDB.
 +      stored = await new Response(content.stream()).blob();
-+    }
+     }
 +
      return new Promise<void>((resolve, reject) => {
        const transaction = db.transaction('files', 'readwrite');
@@ -1217,6 +1497,127 @@
      });
    },
    async removeFile(path: string, base: BaseDir) {
+diff --git a/apps/readest-app/src/store/bookDataStore.ts b/apps/readest-app/src/store/bookDataStore.ts
+index 9c9fc08e4..30a4ebfcb 100644
+--- a/apps/readest-app/src/store/bookDataStore.ts
++++ b/apps/readest-app/src/store/bookDataStore.ts
+@@ -5,6 +5,7 @@ import { Book, BookConfig, BookFormat, BookNote } from '@/types/book';
+ import { EnvConfigType } from '@/services/environment';
+ import { BookDoc } from '@/libs/document';
+ import { useLibraryStore } from './libraryStore';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ 
+ // Throttle library.json writes triggered by per-book saveConfig.
+ //
+@@ -149,24 +150,26 @@ export const useBookDataStore = create<BookDataState>((set, get) => ({
+     settings: SystemSettings,
+   ) => {
+     const appService = await envConfig.getAppService();
+-    const { library, hashIndex, setLibrary } = useLibraryStore.getState();
++    const { library, hashIndex, getBookByHash, setLibrary } = useLibraryStore.getState();
+     const hash = bookKey.split('-')[0]!;
+     const idx = hashIndex.get(hash);
+-    if (idx === undefined) return;
++    const original = getBookByHash(hash);
++    if (!original) return;
+ 
+     // Immutably move the book to the front of the library with updated
+     // progress and timestamps. We do NOT mutate the existing book object or
+     // the existing library array — Zustand subscribers see fresh references
+     // and the visibleLibrary cache stays in sync via setLibrary's full update.
+     const now = Date.now();
+-    const original = library[idx]!;
+     const updatedBook: Book = {
+       ...original,
+       progress: config.progress,
+       updatedAt: now,
+-      downloadedAt: original.downloadedAt || now,
++      downloadedAt: isNasArchiveBook(original) ? original.downloadedAt : original.downloadedAt || now,
+     };
+-    const newLibrary = [updatedBook, ...library.slice(0, idx), ...library.slice(idx + 1)];
++    const newLibrary = idx === undefined
++      ? [updatedBook, ...library]
++      : [updatedBook, ...library.slice(0, idx), ...library.slice(idx + 1)];
+     setLibrary(newLibrary);
+ 
+     // Refresh updatedAt immutably via the store rather than mutating the
+diff --git a/apps/readest-app/src/store/libraryStore.ts b/apps/readest-app/src/store/libraryStore.ts
+index 7ac3f99f5..ace1f5292 100644
+--- a/apps/readest-app/src/store/libraryStore.ts
++++ b/apps/readest-app/src/store/libraryStore.ts
+@@ -4,6 +4,7 @@ import { EnvConfigType, isTauriAppPlatform } from '@/services/environment';
+ import { BOOK_UNGROUPED_NAME } from '@/services/constants';
+ import { md5Fingerprint } from '@/utils/md5';
+ import { isMainAppWindow } from '@/utils/window';
++import { getNasArchivePreview } from '@/services/opds/nasArchivePreview';
+ 
+ interface LibraryState {
+   library: Book[]; // might contain deleted books
+@@ -95,7 +96,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
+   getBookByHash: (hash: string) => {
+     const { library, hashIndex } = get();
+     const idx = hashIndex.get(hash);
+-    return idx !== undefined ? library[idx] : undefined;
++    const book = idx === undefined ? undefined : library[idx];
++    return book && !book.deletedAt ? book : getNasArchivePreview(hash) ?? book;
+   },
+ 
+   setCurrentBookshelf: (bookshelf: Book[]) => {
+@@ -142,8 +144,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
+   updateBookProgress: (hash, progress, readingStatus) => {
+     const { library, hashIndex } = get();
+     const idx = hashIndex.get(hash);
+-    if (idx === undefined) return;
+-    const book = library[idx]!;
++    const book = get().getBookByHash(hash);
++    if (!book) return;
+     const statusChanged = readingStatus !== book.readingStatus;
+     const updatedBook: Book = {
+       ...book,
+@@ -152,6 +154,10 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
+       readingStatusUpdatedAt: statusChanged ? Date.now() : book.readingStatusUpdatedAt,
+       updatedAt: Date.now(),
+     };
++    if (idx === undefined || library[idx] !== book) {
++      Object.assign(book, updatedBook);
++      return;
++    }
+     const newLibrary = library.slice();
+     newLibrary[idx] = updatedBook;
+     set({
+diff --git a/apps/readest-app/src/store/readerStore.ts b/apps/readest-app/src/store/readerStore.ts
+index 792a49957..0c320cda0 100644
+--- a/apps/readest-app/src/store/readerStore.ts
++++ b/apps/readest-app/src/store/readerStore.ts
+@@ -21,6 +21,8 @@ import {
+   parsePseStreamFileName,
+ } from '@/services/opds/pseStream';
+ import type { FileSystem } from '@/types/system';
++import { closeNasArchivePreview } from '@/services/opds/nasArchivePreview';
++import { isNasArchiveBook } from '@/utils/nasBooks';
+ import { isFeedBookUrl, parseFeedBookUrl } from '@/services/rss/feedBookUrl';
+ import { openFeedBookDoc } from '@/services/rss/feedReader';
+ import { computeBookNav, hydrateBookNav, isBookNavCacheCurrent, updateToc } from '@/services/nav';
+@@ -187,7 +189,16 @@ export const useReaderStore = create<ReaderStore>((set, get) => ({
+     const id = key.split('-')[0]!;
+     if (Object.keys(get().viewStates).some((k) => k.split('-')[0] === id)) return;
+     const book = useLibraryStore.getState().getBookByHash(id);
+-    if (book && isAbsEbook(book)) useBookDataStore.getState().clearBookData(id);
++    closeNasArchivePreview(id);
++    if (isNasArchiveBook(book)) {
++      const previewFile = useBookDataStore.getState().getBookData(id)?.file;
++      if (previewFile && 'close' in previewFile && typeof previewFile.close === 'function') {
++        void previewFile.close();
++      }
++      useBookDataStore.getState().clearBookData(id);
++    } else if (book && isAbsEbook(book)) {
++      useBookDataStore.getState().clearBookData(id);
++    }
+   },
+   getViewState: (key: string) => get().viewStates[key] || null,
+   // Closed books keep their keys but drop their view states; failed ones load again.
+diff --git a/apps/readest-app/src/sw.ts b/apps/readest-app/src/sw.ts
+index 87c9ec82e..bc479491e 100644
 --- a/apps/readest-app/src/sw.ts
 +++ b/apps/readest-app/src/sw.ts
 @@ -1,6 +1,7 @@
@@ -1227,7 +1628,7 @@
  
  declare global {
    interface WorkerGlobalScope extends SerwistGlobalConfig {
-@@ -109,7 +110,7 @@
+@@ -109,7 +110,7 @@ const serwist = new Serwist({
      // Other external resources
      {
        matcher: ({ url }) => {
@@ -1236,7 +1637,7 @@
            return false;
          }
          return /^https?.*/.test(url.href);
-@@ -151,7 +152,10 @@
+@@ -151,7 +152,10 @@ self.addEventListener('activate', (event) => {
        // copy in the general cache could come back into `pages` on a slow network.
        const general = await caches.open('offline-cache');
        for (const request of await general.keys()) {
@@ -1248,6 +1649,9 @@
        }
        // The visit that brought this worker saved its page just before the worker
        // took over. Save again from this build the pages the open windows loaded,
+diff --git a/apps/readest-app/src/utils/nasBooks.ts b/apps/readest-app/src/utils/nasBooks.ts
+new file mode 100644
+index 000000000..f74404d55
 --- /dev/null
 +++ b/apps/readest-app/src/utils/nasBooks.ts
 @@ -0,0 +1,76 @@
@@ -1327,349 +1731,3 @@
 +    return response;
 +  };
 +}
---- a/apps/readest-app/src/__tests__/app/library/useBookTransferActions.test.tsx
-+++ b/apps/readest-app/src/__tests__/app/library/useBookTransferActions.test.tsx
-@@ -120,6 +120,19 @@
-     expect(runFileBookUpload).toHaveBeenCalledWith(envConfig, book);
-     expect(queueUpload).toHaveBeenCalledWith(book, 1);
-     expect(ok).toBe(true);
-+  });
-+
-+  it('does not upload an online NAS history item', async () => {
-+    routing.backends = ['gdrive'];
-+    const { result } = setup();
-+    const book = makeBook({
-+      format: 'CBZ',
-+      url: `${window.location.origin}/nas-books/volume.cbz?dl`,
-+    });
-+
-+    expect(await result.current.handleBookUpload(book)).toBe(false);
-+    expect(runFileBookUpload).not.toHaveBeenCalled();
-+    expect(queueUpload).not.toHaveBeenCalled();
-   });
- 
-   it('toasts "turn on a provider" and returns false when nothing is enabled', async () => {
---- a/apps/readest-app/src/__tests__/services/import-metahash.test.ts
-+++ b/apps/readest-app/src/__tests__/services/import-metahash.test.ts
-@@ -34,7 +34,7 @@
- 
- import { BaseAppService } from '@/services/appService';
- import { WebAppService } from '@/services/webAppService';
--import { buildBookLookupIndex, refreshBookMetadata } from '@/services/bookService';
-+import { buildBookLookupIndex, generateCoverImageUrl, refreshBookMetadata } from '@/services/bookService';
- 
- // Concrete test subclass of BaseAppService with mocked fs
- class TestAppService extends BaseAppService {
-@@ -158,6 +158,45 @@
-     expect(existingBook.metadata).toEqual(TEST_METADATA);
-     // metaHash should be set
-     expect(existingBook.metaHash).toBe(metaHash);
-+  });
-+
-+  it('uses the NAS catalog thumbnail for an online history item without a saved cover', async () => {
-+    const book = makeBook({
-+      format: 'CBZ',
-+      url: `${window.location.origin}/nas-books/%E6%9C%AC%20A.zip?dl`,
-+      downloadedAt: null,
-+    });
-+    const ctx = { fs: service.getFs(), appPlatform: 'web' as const, localBooksDir: '/Readest/Books' };
-+    ctx.fs.getBlobURL.mockResolvedValueOnce(`/Readest/Books/${book.hash}/cover.png`);
-+
-+    expect(await generateCoverImageUrl(ctx, book)).toBe(
-+      `${window.location.origin}/nas-books/%E6%9C%AC%20A.zip?dl&th=jf3`,
-+    );
-+    ctx.fs.getBlobURL.mockResolvedValueOnce('blob:custom-cover');
-+    expect(await generateCoverImageUrl(ctx, book)).toBe('blob:custom-cover');
-+  });
-+
-+  it('keeps online NAS history when importing a file with matching metadata', async () => {
-+    const onlineBook = makeBook({
-+      hash: 'nas-history',
-+      format: 'CBZ',
-+      url: `${window.location.origin}/nas-books/test.cbz?dl`,
-+      metaHash: getMetadataHash(TEST_METADATA),
-+      downloadedAt: null,
-+    });
-+    const books = [onlineBook];
-+    mockPartialMD5.mockResolvedValue('file-content-hash');
-+    mockOpen.mockResolvedValue({
-+      book: { metadata: TEST_METADATA, getCover: vi.fn().mockResolvedValue(null) },
-+      format: 'CBZ',
-+    });
-+
-+    await service.importBook(new File(['downloaded content'], 'test.cbz'), books);
-+
-+    expect(books.filter((book) => !book.deletedAt).map((book) => book.hash)).toEqual([
-+      'nas-history',
-+      'file-content-hash',
-+    ]);
-   });
- 
-   it('clears file-sync deletion authorization when re-importing the same hash', async () => {
---- a/apps/readest-app/src/__tests__/store/book-data-store.test.ts
-+++ b/apps/readest-app/src/__tests__/store/book-data-store.test.ts
-@@ -4,7 +4,8 @@
-   isTauriAppPlatform: () => false,
- }));
- 
--vi.mock('@/utils/md5', () => ({
-+vi.mock('@/utils/md5', async (importOriginal) => ({
-+  ...(await importOriginal<typeof import('@/utils/md5')>()),
-   md5Fingerprint: (value: string) => `md5_${value}`,
- }));
- 
-@@ -15,6 +16,7 @@
- import type { EnvConfigType } from '@/services/environment';
- import type { AppService } from '@/types/system';
- import type { SystemSettings } from '@/types/settings';
-+import { closeNasArchivePreview, openNasArchivePreview } from '@/services/opds/nasArchivePreview';
- 
- function makeEnvConfig(appService: Partial<AppService>): EnvConfigType {
-   return {
-@@ -348,6 +350,29 @@
-       };
-     }
- 
-+    test('saves the online archive in the library so it can reopen after close', async () => {
-+      const url = `${window.location.origin}/nas-books/volume.zip?dl`;
-+      const book = openNasArchivePreview(url, 'Volume');
-+      useLibraryStore.getState().setLibrary([]);
-+      const data = makeBookData(book.hash, { progress: [2, 10] });
-+      useBookDataStore.setState({ booksData: { [book.hash]: data } });
-+      const saveBookConfig = vi.fn().mockResolvedValue(undefined);
-+      const saveLibraryBooks = vi.fn().mockResolvedValue(undefined);
-+      const envConfig = makeEnvConfig({ saveBookConfig, saveLibraryBooks });
-+
-+      try {
-+        await useBookDataStore.getState().saveConfig(envConfig, book.hash, data.config!, FAKE_SETTINGS);
-+        await flushPendingLibrarySave();
-+      } finally {
-+        closeNasArchivePreview(book.hash);
-+      }
-+
-+      expect(useLibraryStore.getState().getBookByHash(book.hash)).toMatchObject({ url, progress: [2, 10] });
-+      expect(saveLibraryBooks).toHaveBeenCalledWith([
-+        expect.objectContaining({ hash: book.hash, progress: [2, 10], downloadedAt: undefined }),
-+      ]);
-+    });
-+
-     test('creates a new library array reference (Zustand change-detection)', async () => {
-       const saveBookConfig = vi.fn().mockResolvedValue(undefined);
-       const saveLibraryBooks = vi.fn().mockResolvedValue(undefined);
---- a/apps/readest-app/src/app/library/components/BookItem.tsx
-+++ b/apps/readest-app/src/app/library/components/BookItem.tsx
-@@ -20,6 +20,7 @@
- import { isReadestCloudStorageActive } from '@/services/sync/cloudSyncProvider';
- import { isFeedBook } from '@/services/rss/feedBookUrl';
- import { isAudiobook } from '@/utils/audiobook';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
- import { formatAuthors, formatDescription, formatSeries } from '@/utils/book';
- import { splitDuration } from '@/utils/time';
- import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
-@@ -329,6 +330,7 @@
-                 // would render forever and Upload would always fail.
-                 !isFeedBook(book) &&
-                 !isAudiobook(book) &&
-+                !isNasArchiveBook(book) &&
-                 (!book.uploadedAt || (book.uploadedAt && !book.downloadedAt)) && (
-                   <button
-                     aria-label={!book.uploadedAt ? _('Upload Book') : _('Download Book')}
---- a/apps/readest-app/src/app/library/hooks/useBookTransferActions.ts
-+++ b/apps/readest-app/src/app/library/hooks/useBookTransferActions.ts
-@@ -4,6 +4,7 @@
- import type { AppService } from '@/types/system';
- import { createProgressThrottle, toProgressPercent, type ProgressPayload } from '@/utils/transfer';
- import { useTranslation } from '@/hooks/useTranslation';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
- import { useSettingsStore } from '@/store/settingsStore';
- import { eventDispatcher } from '@/utils/event';
- import { transferManager } from '@/services/transferManager';
-@@ -93,6 +94,7 @@
- 
-   const handleBookUpload = useCallback(
-     async (book: Book, _syncBooks = true) => {
-+      if (isNasArchiveBook(book)) return false;
-       const settingsNow = useSettingsStore.getState().settings;
-       const backends = getActiveFileSyncBackends(settingsNow);
-       const readest = isReadestCloudEnabled(settingsNow);
---- a/apps/readest-app/src/hooks/useMakeBookAvailable.ts
-+++ b/apps/readest-app/src/hooks/useMakeBookAvailable.ts
-@@ -5,6 +5,7 @@
- import { useSettingsStore } from '@/store/settingsStore';
- import { getActiveFileSyncBackends } from '@/services/sync/cloudSyncProvider';
- import { isAbsEbook } from '@/utils/audiobook';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
- 
- /**
-  * Whether a third-party file mirror (WebDAV / Google Drive / S3 / OneDrive) is
-@@ -39,7 +40,7 @@
- 
-   return useCallback(
-     async (book: Book) => {
--      if (isAbsEbook(book)) return true;
-+      if (isAbsEbook(book) || isNasArchiveBook(book)) return true;
-       // A book with no cloud copy has nothing to fetch; the callers already
-       // handle the case where such a book's local file is gone. `uploadedAt` is
-       // not the whole story for a file backend: it is stamped by the sync engine,
---- a/apps/readest-app/src/services/bookService.ts
-+++ b/apps/readest-app/src/services/bookService.ts
-@@ -28,6 +28,7 @@
- } from '@/utils/book';
- import type { BookNav } from '@/services/nav';
- import { partialMD5, md5 } from '@/utils/md5';
-+import { getNasArchiveCoverUrl, isNasArchiveBook } from '@/utils/nasBooks';
- import { getBaseFilename, getFilename, stripDuplicateMarker } from '@/utils/path';
- import { BookDoc, DocumentLoader } from '@/libs/document';
- import { hasMediaOverlays } from '@/services/tts/mediaOverlay';
-@@ -94,6 +95,7 @@
-   const byFilePath = new Map<string, Book>();
-   for (const book of books) {
-     byHash.set(book.hash, book);
-+    if (isNasArchiveBook(book)) continue;
-     if (book.metaHash && !book.deletedAt) {
-       const key = `${book.metaHash}:${book.format}`;
-       const list = byMetaKey.get(key);
-@@ -305,9 +307,9 @@
- }
- 
- export async function generateCoverImageUrl(ctx: CoverContext, book: Book): Promise<string> {
--  return ctx.appPlatform === 'web'
--    ? await getCoverImageBlobUrl(ctx, book)
--    : getCoverImageUrl(ctx, book);
-+  if (ctx.appPlatform !== 'web') return getCoverImageUrl(ctx, book);
-+  const cover = await getCoverImageBlobUrl(ctx, book);
-+  return cover.startsWith('blob:') ? cover : getNasArchiveCoverUrl(book.url) ?? cover;
- }
- 
- function imageToArrayBuffer(
-@@ -444,7 +446,9 @@
-           b.format === book.format &&
-           (b.metaHash === book.metaHash || (!!stableHash && getStableBookHash(b) === stableHash)),
-       );
--  const duplicates = [...new Set(candidates)].filter((b) => !b.deletedAt && b !== book);
-+  const duplicates = [...new Set(candidates)].filter(
-+    (b) => !b.deletedAt && b !== book && !isNasArchiveBook(b),
-+  );
-   if (duplicates.length === 0) return undefined;
- 
-   const allCandidates = [book, ...duplicates];
-@@ -778,7 +782,9 @@
-         const metaKey = `${metaHash}:${format}`;
-         let firstMatch = lookupIndex
-           ? (lookupIndex.byMetaKey.get(metaKey) ?? []).find((b) => !b.deletedAt)
--          : books.find((b) => b.metaHash === metaHash && b.format === format && !b.deletedAt);
-+          : books.find(
-+              (b) => b.metaHash === metaHash && b.format === format && !b.deletedAt && !isNasArchiveBook(b),
-+            );
-         // The metaHash of a calibre-built file moves with every export, so a
-         // re-downloaded update of a book already in the library misses above
-         // (issue #5959). Retry on the hash that leaves those throwaway
-@@ -788,7 +794,7 @@
-           firstMatch = lookupIndex
-             ? (lookupIndex.byStableKey.get(stableKey) ?? []).find((b) => !b.deletedAt)
-             : books.find(
--                (b) => !b.deletedAt && b.format === format && getStableBookHash(b) === stableHash,
-+                (b) => !b.deletedAt && b.format === format && !isNasArchiveBook(b) && getStableBookHash(b) === stableHash,
-               );
-         }
-         if (firstMatch) {
---- a/apps/readest-app/src/services/opds/sourceMap.ts
-+++ b/apps/readest-app/src/services/opds/sourceMap.ts
-@@ -1,5 +1,6 @@
- import type { Book } from '@/types/book';
- import type { AppService } from '@/types/system';
-+import { isSameOriginNasArchiveURL } from '@/utils/nasBooks';
- 
- const openOPDSDb = (appService: AppService) => appService.openDatabase('opds', 'opds.db', 'Data');
- 
-@@ -32,16 +33,21 @@
-   const sourceUrls = Array.from(new Set(input.sourceUrls.filter(Boolean)));
-   if (!input.catalogId || sourceUrls.length === 0 || input.library.length === 0) return null;
- 
-+  const nasSourceUrls = sourceUrls.filter(isSameOriginNasArchiveURL);
-+  const nasSourceMatch = nasSourceUrls.length > 0
-+    ? `OR source_url IN (${nasSourceUrls.map(() => '?').join(', ')})`
-+    : '';
-   const db = await openOPDSDb(appService);
-   try {
-     const rows = await db.select<{ book_hash: string }>(
-       `
-         SELECT book_hash
-         FROM opds_source_mappings
--        WHERE catalog_id = ?
--          AND source_url IN (${sourceUrls.map(() => '?').join(', ')})
-+        WHERE (catalog_id = ? AND source_url IN (${sourceUrls.map(() => '?').join(', ')}))
-+          ${nasSourceMatch}
-+        ORDER BY (catalog_id = ?) DESC
-       `,
--      [input.catalogId, ...sourceUrls],
-+      [input.catalogId, ...sourceUrls, ...nasSourceUrls, input.catalogId],
-     );
-     return (
-       rows
---- a/apps/readest-app/src/services/sync/file/engine.ts
-+++ b/apps/readest-app/src/services/sync/file/engine.ts
-@@ -1,6 +1,7 @@
- import { Book, BookConfig, BookNote } from '@/types/book';
- import type { ProgressHandler } from '@/utils/transfer';
- import { isAudiobook } from '@/utils/audiobook';
-+import { isNasArchiveBook } from '@/utils/nasBooks';
- import { FileHead, FileSyncError, FileSyncProvider } from './provider';
- import { LocalStore } from './localStore';
- import {
-@@ -551,7 +552,8 @@
-    * Single-book failures are caught and counted so one bad apple never aborts
-    * the rest of the library.
-    */
--  async syncLibrary(books: Book[], options: SyncLibraryOptions): Promise<SyncLibraryResult> {
-+  async syncLibrary(library: Book[], options: SyncLibraryOptions): Promise<SyncLibraryResult> {
-+    const books = library.filter((book) => !isNasArchiveBook(book));
-     const result: SyncLibraryResult = {
-       totalBooks: books.length,
-       configsUploaded: 0,
-diff --git a/apps/readest-app/src/__tests__/services/web-app-service.browser.test.ts b/apps/readest-app/src/__tests__/services/web-app-service.browser.test.ts
-index fbbd7db..5b52e1f 100644
---- a/apps/readest-app/src/__tests__/services/web-app-service.browser.test.ts
-+++ b/apps/readest-app/src/__tests__/services/web-app-service.browser.test.ts
-@@ -61,6 +61,18 @@ describe('WebAppService', () => {
-     expect(service.localBooksDir).toBe('Readest/Books');
-   });
-
-+  it.each([
-+    ['folder/安全 Manual.v2.pdf', undefined, '安全 Manual.v2.pdf'],
-+    ['folder/first\\chapter.pdf', undefined, 'first\\chapter.pdf'],
-+    ['folder/manual?rev1.pdf', undefined, 'manual?rev1.pdf'],
-+    ['folder/Report%20Final.pdf', undefined, 'Report%20Final.pdf'],
-+    ['folder/book.pdf', 'Original%20Name.pdf', 'Original%20Name.pdf'],
-+  ])('openFile returns the resolved basename for %s', async (path, name, expected) => {
-+    await service.fs.writeFile(path!, 'None', new ArrayBuffer(0));
-+    const file = await service.fs.openFile(path!, 'None', name);
-+    expect(file.name).toBe(expected);
-+  });
-+
-   fsTests(() => service);
-   libraryTests(() => service);
-   bookTests(() => service, getBookFile);
-diff --git a/apps/readest-app/src/__tests__/services/web-app-service.test.ts b/apps/readest-app/src/__tests__/services/web-app-service.test.ts
-index ef02236..a8b453e 100644
---- a/apps/readest-app/src/__tests__/services/web-app-service.test.ts
-+++ b/apps/readest-app/src/__tests__/services/web-app-service.test.ts
-@@ -97,18 +97,6 @@ describe('WebAppService', () => {
-     vi.restoreAllMocks();
-   });
-
--  test.each([
--    ['folder/安全 Manual.v2.pdf', undefined, '安全 Manual.v2.pdf'],
--    ['folder/first\\chapter.pdf', undefined, 'first\\chapter.pdf'],
--    ['folder/manual?rev1.pdf', undefined, 'manual?rev1.pdf'],
--    ['folder/Report%20Final.pdf', undefined, 'Report%20Final.pdf'],
--    ['folder/book.pdf', 'Original%20Name.pdf', 'Original%20Name.pdf'],
--  ])('openFile returns the resolved basename for %s', async (path, name, expected) => {
--    vi.spyOn(service.fs, 'readFile').mockResolvedValue(new ArrayBuffer(0));
--    const file = await service.fs.openFile(path!, 'None', name);
--    expect(file.name).toBe(expected);
--  });
--
-   describe('class properties', () => {
-     test('appPlatform is web', () => {
-       expect(service.appPlatform).toBe('web');
