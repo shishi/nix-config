@@ -28,6 +28,7 @@ in
   config = lib.mkMerge (
     [
       {
+        environment.systemPackages = [ (pkgs.callPackage ../../pkgs/xsh { }) ];
         warnings =
           lib.optional (!(configured (builtins.head tunnels)))
             "Slate MCP tunnel is not configured. Run nix run .#jupiter-secrets in nix-config, then rebuild jupiter.";
