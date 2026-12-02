@@ -2,7 +2,7 @@
 {
   virtualisation.oci-containers.backend = "docker";
   virtualisation.oci-containers.containers.adguardhome-sync = {
-    image = "ghcr.io/bakito/adguardhome-sync:v0.10.1@sha256:7bbc0cce08be1005fe43449ec7fc40b40e9e7d742ee5026b6c3fb388948e486b";
+    image = "ghcr.io/bakito/adguardhome-sync:v0.10.2@sha256:170b15ec97ee11d8c310eaa6292963d703f1800eed182c12d61a55db3b58f5e8";
     cmd = [ "run" ];
     extraOptions = [ "--network=host" ];
     environmentFiles = [ config.sops.secrets."adguard-sync-env".path ];
