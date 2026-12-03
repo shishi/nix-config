@@ -90,10 +90,11 @@
         "/^hosts/jupiter/readest\\.nix$/"
       ],
       "matchStrings": [
-        "\\breadestTag\\s*=\\s*\"(?<currentValue>v[0-9][^\"]*)\";\\s*readestRev\\s*=\\s*\"(?<currentDigest>[0-9a-f]{40})\";"
+        "\\breadestBranch\\s*=\\s*\"(?<currentValue>[^\"]+)\";\\s*readestRev\\s*=\\s*\"(?<currentDigest>[0-9a-f]{40})\";"
       ],
-      "depNameTemplate": "readest/readest",
-      "datasourceTemplate": "github-tags"
+      "depNameTemplate": "shishi/readest",
+      "datasourceTemplate": "git-refs",
+      "packageNameTemplate": "https://github.com/shishi/readest.git"
     }
   ],
   "customDatasources": {

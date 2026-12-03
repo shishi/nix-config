@@ -20,32 +20,16 @@ let
   # Web 版は API に手元のアクセストークンを送り、起動のたびに試す更新が完了するまで差し替えない。
   # 更新がサーバーへ届かない端末でも期限内なら同期を続けられるよう、1 年有効にする。
   accessTokenLifetime = toString (365 * 24 * 60 * 60);
-  # Renovate が上流リリースの tag と commit を一緒に更新するので、この 2 行は隣接させて書く。
-  # commit で内容が決まるため、Renovate が計算できない Nix のハッシュは持たない。
-  readestTag = "v0.12.26";
-  readestRev = "cefdc9eddc68f7d47cb32d0dd6df387fe5f6e2ca";
+  readestBranch = "downstream";
+  readestRev = "46a956aa2b732bcdda1546755103e152f1bb1e4e";
   source = builtins.fetchGit {
-    url = "https://github.com/readest/readest.git";
-    ref = "refs/tags/${readestTag}";
+    url = "https://github.com/shishi/readest.git";
+    ref = "refs/heads/${readestBranch}";
     rev = readestRev;
     submodules = true;
     shallow = true;
   };
-  webBuildSource = pkgs.applyPatches {
-    name = "readest-web-pwa";
-    src = source;
-    patches = [
-      ../../patches/readest-nas-opds-same-origin.patch
-      ../../patches/readest-nas-details-view.patch
-      ../../patches/readest-progress-handoff.patch
-      ../../patches/readest-nas-archive-access.patch
-      ../../patches/readest-library-long-press.patch
-      ../../patches/readest-nas-history-sync.patch
-      ../../patches/readest-nas-offline.patch
-      ../../patches/readest-quote-card-test.patch
-    ];
-  };
-  webImage = "readest-local:${builtins.baseNameOf webBuildSource}";
+  webImage = "readest-local:${readestRev}";
   env = name: "$" + "{${name}}";
   # PostgreSQL のイメージが変わると、照合順序を提供する glibc の版も変わることがある。
   # 並び順が変わると文字列の索引と食い違うため、版が変わった DB の索引を作り直す。
@@ -381,7 +365,7 @@ let
         image = env "READEST_WEB_IMAGE";
         pull_policy = "never";
         build = {
-          context = "${webBuildSource}";
+          context = "${source}";
           target = "production-stage";
           args = {
             NEXT_PUBLIC_APP_PLATFORM = "web";
