@@ -20,7 +20,7 @@ let
   # Web 版は API に手元のアクセストークンを送り、起動のたびに試す更新が完了するまで差し替えない。
   # 更新がサーバーへ届かない端末でも期限内なら同期を続けられるよう、1 年有効にする。
   accessTokenLifetime = toString (365 * 24 * 60 * 60);
-  readestBranch = "downstream";
+  readestBranch = "shishi";
   readestRev = "46a956aa2b732bcdda1546755103e152f1bb1e4e";
   source = builtins.fetchGit {
     url = "https://github.com/shishi/readest.git";

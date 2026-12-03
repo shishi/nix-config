@@ -4,7 +4,7 @@
 
 この構成は Readest の Web 版と同期用バックエンドを Docker Compose で起動します。
 Nixpkgs の `readest` はデスクトップ版のため、サーバーには上流の Dockerfile を使います。
-Web 版は fork の `shishi/readest` の `downstream` ブランチから、Nix で指定したコミットをビルドします。
+Web 版は fork の `shishi/readest` の独自変更を含む `shishi` ブランチから、Nix で指定したコミットをビルドします。
 上流の Webpack 切替スクリプトで Service Worker を生成します。
 画面の参照先を、ルーターで開いた画面を保存する Serwist の標準ページキャッシュに揃え、圏外での起動に使います。
 保存した画面は新しい Service Worker が有効になった時に消し、古いビルドの画面を出さないようにします。
@@ -207,8 +207,8 @@ rm -f "$HOME/.local/share/readest/volumes-release"
 
 ## 更新と制限
 
-fork の `main` は本家の `main` に fast-forward で同期します。開発と今後の PR は fork の `downstream` を起点・宛先にします。本家の更新を取り込むときは、採用する版を `downstream` に統合して検証します。
-Renovate は `downstream` の先頭コミットとコンテナーのバージョンを追跡し、Nix モジュールの固定値を更新する PR を作ります。
+fork の `main` は本家の `main` に fast-forward で同期します。開発と今後の PR は fork の `shishi` を起点・宛先にします。本家の更新を取り込むときは、採用する版を `shishi` に統合して検証します。
+Renovate は `shishi` の先頭コミットとコンテナーのバージョンを追跡し、Nix モジュールの固定値を更新する PR を作ります。
 Readest の構成を変える PR では、CI が基準 commit の構成でアカウントと本のデータを作ります。
 続けて同じ volume で更新後の構成を起動します。
 更新前に発行したトークンのまま同期とトークン更新ができることと、ログインを確かめます。
