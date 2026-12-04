@@ -58,11 +58,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796270239,
-        "narHash": "sha256-oaOzmQ1I22sATtQ6hwyNyaQ1NomeHV8iGM6aeK8ENTM=",
+        "lastModified": 1796409568,
+        "narHash": "sha256-OWtVtHJ06QT7ILkpB7xSncAVseOQpHHH0hir7/f1dfk=",
         "owner": "ilysenko",
         "repo": "codex-desktop-linux",
-        "rev": "9d701dc6e26545de0395300a27ddaff3587bf8e3",
+        "rev": "528e045f7a8b4aaab060b14411e0d949f074ee3c",
         "type": "github"
       },
       "original": {
@@ -315,11 +315,11 @@
     "heeler": {
       "flake": false,
       "locked": {
-        "lastModified": 1796396113,
-        "narHash": "sha256-1olwYZZ4qKm0ABM+LjDfNBRZd89pH26dGBPnYbIpSyc=",
+        "lastModified": 1796414757,
+        "narHash": "sha256-FUVVuvrwPnCRGIFDnqcHUzWvUvvhZmnVS10Lfvxfa4E=",
         "owner": "ZingerLittleBee",
         "repo": "Heeler",
-        "rev": "b2072a8ddac4f97b8fef551dea5417ea900ce68d",
+        "rev": "a67b41bc7149fb91faef0d8ab991a5dc7e1af5e7",
         "type": "github"
       },
       "original": {
@@ -336,11 +336,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796309565,
-        "narHash": "sha256-iWVYnOfaPAyAwOsmObU2mZxdvAm70yruQ+hnThl5syw=",
+        "lastModified": 1796401240,
+        "narHash": "sha256-glxniXYcE4w6t5i0SSfl2iRT1iNcT6n4J52KEZayFDA=",
         "owner": "nix-community",
         "repo": "home-manager",
-        "rev": "782454e2b534532bf0dfbd23227cd9c98a7a7f28",
+        "rev": "d1cf0f656eb69a0d2806b8ca8c58eeaabb71de7c",
         "type": "github"
       },
       "original": {
