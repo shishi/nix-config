@@ -4,8 +4,8 @@
   fetchurl,
 }:
 let
-  tag = "v0.2.2";
-  sha256 = "732da1be41da761a7a1b3b41026e069fbc58932c8c1533a793d0845df3e62eae";
+  tag = "v0.2.3";
+  sha256 = "0cd7bcb1f5c97ea04a72d648797da6d7996779c93d5c792b749930ecacfe3a35";
 in
 stdenvNoCC.mkDerivation {
   pname = "xsh";
