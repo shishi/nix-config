@@ -2,7 +2,7 @@
   description = "Personal Nix configuration: WSL Ubuntu (standalone HM) + NixOS hosts";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     # 通常版 Brave。ブラウザーの更新を追跡し、依存ライブラリは構成全体と揃える。
     brave-browser = {
       url = "github:drishal/brave-browser-flake";
