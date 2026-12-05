@@ -169,6 +169,17 @@ in
       # 宣言している。両方書くのは、どちらの経路で開かれるかがアプリ次第だから。
       configFile."kdeglobals".General.BrowserApplication = "brave-browser.desktop";
 
+      # Baloo のファイル索引を止める。索引はファイル名と中身をローカルに貯めるだけで
+      # 外部送信はしないが、jupiter ではエージェントの会話ログ(jsonl)まで中身を
+      # 索引し続け、索引が約 5 GB、RSS が約 3.8 GB(mmap した索引を含む)だった。
+      # 停止と索引の削除で使えるメモリが約 1.6 GB 増えた(2026-12-06 実測)。
+      # 推論サービスとエージェントにメモリを回すため無効にする。Dolphin は索引なしでも
+      # ファイル名とテキスト本文を検索できる(フォルダーを走査するぶん遅い)。
+      # 使えなくなるのは Dolphin の検索条件(ファイルの種類・更新日・最低評価・タグ)と、
+      # KRunner・Kickoff の Baloo による検索結果。
+      # 無効化前に作られた索引は自動では消えないので、一度だけ `balooctl6 purge` で消す。
+      configFile."baloofilerc"."Basic Settings"."Indexing-Enabled" = false;
+
       # Plasma は /etc/locale.conf とは別に plasma-localerc を見る。
       # NixOS 側(nixos/locale.nix)だけ変えても Plasma 配下のアプリに届かない
       # 可能性があるため、同じ値をここにも置いて曖昧さを消す。

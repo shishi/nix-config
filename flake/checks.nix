@@ -851,6 +851,21 @@
             touch $out
           '';
 
+        # Baloo のファイル索引は無効にする。理由は home/optional/gui/kde.nix にある。
+        baloo-contract =
+          let
+            configFile =
+              self.nixosConfigurations.jupiter.config.home-manager.users.shishi.programs.plasma.configFile;
+            basic = (configFile.baloofilerc or { })."Basic Settings" or { };
+            enabled = (basic."Indexing-Enabled" or { }).value or null;
+          in
+          # 真偽値の false だけを受け入れる。文字列は KConfig が真と読むものがあるため、
+          # 比較はシェルではなく Nix で行う。
+          assert pkgs.lib.assertMsg (
+            enabled == false
+          ) "baloofilerc Indexing-Enabled: expected false but got ${builtins.toJSON enabled}";
+          pkgs.runCommand "baloo-contract" { } "touch $out";
+
         # ブート契約: lanzaboote が systemd-boot を置き換えていること。
         # bootloader の取り違えは起動して初めて分かるので、eval で固定する。
         boot-contract =
