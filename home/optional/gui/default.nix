@@ -79,6 +79,7 @@
       flameshot
       ghostty
       google-chrome
+      llm-agents.antigravity-hub
       llm-agents.claude-desktop
       llm-agents.herdr-app
       localsend

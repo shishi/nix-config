@@ -22,6 +22,7 @@
     jq
     leaf-markdown-viewer
     less
+    llm-agents.antigravity-cli
     llm-agents.claude-code
     llm-agents.codex
     llm-agents.herdr-core
