@@ -321,7 +321,7 @@ let
       };
       rest = {
         # 発行直後の JWT を散発的に誤拒否する不具合の修正版（PostgREST #5196）。
-        image = "postgrest/postgrest:v16.6@sha256:5ce030c153500fe90ba157da4da8ba99ab51d3bc7b95e071bd0b544b67a632f7";
+        image = "postgrest/postgrest:v16.7@sha256:0afce71736e4864fddcfe3c77b8cea5861e62252dba3639dc449ebfea6c643b4";
         restart = "unless-stopped";
         depends_on.db.condition = "service_healthy";
         environment = {
