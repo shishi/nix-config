@@ -16,11 +16,11 @@ if ! manifest_values=$(jq -ers '
   | .[0]
   | select(type == "object" and (.generation | hex))
   | select((.models | type) == "array")
-  | select(([.models[].name] | sort) == ["cleanup.gguf", "mmproj.gguf", "whisper.bin"])
+  | select(([.models[].name] | sort) == ["cleanup.gguf", "mmproj.gguf", "mtp.gguf", "whisper.bin"])
   | select(all(.models[]; (.sha256 | hex and length == 64) and (.url | model_url)))
   | .generation, (.models[] | [.name, (.sha256 | ascii_downcase), .url] | join("\t"))
 ' -- "$manifest"); then
-  printf 'Invalid model manifest %s. Check the generation and the Whisper, Gemma, and projector definitions.\n' "$manifest" >&2
+  printf 'Invalid model manifest %s. Check the generation and the Whisper, Gemma, projector, and drafter definitions.\n' "$manifest" >&2
   exit 65
 fi
 

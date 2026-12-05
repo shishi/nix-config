@@ -21,6 +21,11 @@ let
       url = "https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/8903cb408c7df39cde2ed15fac397e6d7be92951/mmproj-gemma-4-E4B-it-BF16.gguf";
       sha256 = "fc1c6a1b566041bf41268b388bf59f0431ab86b3f4a7e34e996c0b4772509e37";
     }
+    {
+      name = "mtp.gguf";
+      url = "https://huggingface.co/unsloth/gemma-4-E4B-it-GGUF/resolve/bfc15c382204943c3a8fff0c750b94ae2364d7a3/MTP/mtp-gemma-4-E4B-it-Q8_0.gguf";
+      sha256 = "b6a723115efa510d3b3215db1e26790dae84cd08c2134a764f3d194f1f0c3376";
+    }
   ];
   generation = builtins.hashString "sha256" (builtins.toJSON models);
   stateDirectory = "/var/lib/openwhispr-models";
@@ -137,7 +142,7 @@ in
     openwhispr-cleanup = lib.recursiveUpdate inference {
       description = "OpenWhispr cleanup with Gemma E4B";
       serviceConfig = {
-        ExecStart = "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias gemma-4-e4b --parallel 1 --ctx-size 32768 --gpu-layers auto --sleep-idle-seconds -1 --spec-type ngram-simple --spec-ngram-simple-size-n 4 --spec-ngram-simple-size-m 16";
+        ExecStart = "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias gemma-4-e4b --parallel 1 --ctx-size 32768 --gpu-layers auto --sleep-idle-seconds -1 --model-draft ${modelDirectory}/mtp.gguf --spec-type draft-mtp --spec-draft-n-max 4 --gpu-layers-draft all";
         ExecStartPost = "${lib.getExe ready} http://127.0.0.1:8179/health";
       };
     };

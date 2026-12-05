@@ -22,6 +22,8 @@ for name, port in (("whisper", "8178"), ("cleanup", "8179")):
 cleanup = options(config["services"]["openwhispr-cleanup"]["exec"])
 assert cleanup[cleanup.index("--sleep-idle-seconds") + 1] == "-1"
 assert cleanup[cleanup.index("--alias") + 1] == "gemma-4-e4b"
+assert cleanup[cleanup.index("--spec-type") + 1] == "draft-mtp"
+assert cleanup[cleanup.index("--model-draft") + 1].endswith("/mtp.gguf")
 whisper = options(config["services"]["openwhispr-whisper"]["exec"])
 assert "--convert" in whisper
 assert whisper[whisper.index("--language") + 1] == "auto"
