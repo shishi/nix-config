@@ -81,7 +81,7 @@ SOPS を使う現行ラッパーはフィクスチャで自動テストしてい
 
 ## 2. インストール手順
 
-秘密の準備(§2.1)を除くと、人間の操作は次の 3 か所だけで、間はすべて
+ワークステーションと秘密の準備(§2.0・§2.1)を除くと、人間の操作は次の 3 か所だけで、間はすべて
 `jupiter-install` が自動で進める。ラッパーも操作が要る箇所では `[操作]` を
 先頭に付けた案内を出すので、画面の案内とこの一覧は一致する。
 
@@ -90,6 +90,71 @@ SOPS を使う現行ラッパーはフィクスチャで自動テストしてい
    直後に root パスワードを 1 回入力する。以降、完了表示まで操作は無い
 3. **完了表示**(§2.3〜§2.4): fingerprint の保存、配送一覧の照合、
    表示された停止コマンドの実行
+
+### 2.0 ワークステーションを用意する
+
+ワークステーションは、nix-config のチェックアウトで `jupiter-install` を実行し、
+対象機のインストーラーへ SSH で接続する機械である。Nix の使える Linux 機が
+あればそれを使い、この節は飛ばす。
+
+無ければ、別の機械の VM で §2.2 と同じ NixOS インストーラー ISO をライブ起動し、
+ワークステーションにする。仮想ディスクは要らない。VM から対象機へ SSH が通れば
+足りるので、VM のネットワークは NAT でよい。メモリは 8 GiB を割り当てる。ライブ
+起動ではストアの書き込み先が tmpfs になり、上限は搭載メモリの半分である。そこへ
+flake の input と Jupiter の `.drv` 一式(約 0.8 GiB)とラッパーの依存が載る。加えて評価そのものが
+約 2 GiB を使う。
+足りなければ `df -h /nix/.rw-store` と `free -h` で残りを確かめて増やす。
+
+§2.1 は VM に入る前に済ませ、暗号化済みファイルを含むコミットを GitHub へ push して
+おく。VM は GitHub から clone するので、push していない変更は VM に届かない。
+VM 上で §2.1 を行う場合は Git のユーザー名とメールアドレスの設定から必要になる。
+
+通常のワークステーションとは次の点が異なる。
+
+- **§2.3 のコマンドに `--build-on remote` を付ける。** `nixos-anywhere` は既定で
+  システム一式をワークステーションのストアに揃えてから対象機へ送る。ライブ起動の
+  ストアはメモリ上にあり、Jupiter の一式(2026-12 時点で約 35 GiB)は収まらない。
+  `--build-on remote` なら対象機がバイナリキャッシュから `/mnt` へ直接取り込む。
+  `jupiter-install` はこの引数をそのまま `nixos-anywhere` へ渡す。
+- **`NIX_CONFIG` で Nix の設定を足す。** ISO では `nix-command` と `flakes` が
+  有効になっていない(§2.2 末尾)。また、この flake は `nixConfig` で追加の
+  バイナリキャッシュを宣言しており、許可を保存していない環境では flake を読むたびに
+  Nix が採用するかを `(y/N)` で尋ねる。`nixos-anywhere` の内部の `nix` 呼び出しでも
+  尋ねるため、§2 冒頭で操作が無いとした区間で入力待ちのまま止まる。下の `export` で
+  両方を有効にすると、ラッパーと `nixos-anywhere` の子プロセスにも届く。
+- **電源を切ると、管理用 age 鍵とチェックアウトも消える。** 鍵がディスクに残らない
+  代わりに、VM を起動し直したら以下の準備をやり直す。
+
+準備は VM 外の端末から SSH で行う。管理用 age 鍵やコマンドを貼り付けられるためで、
+VM のコンソールへ長い鍵を手で打つと誤入力しやすい。VM のコンソールで `passwd` を
+実行して `nixos` ユーザーにパスワードを設定し、VM 外から `nixos@` で接続する
+(NAT なら VM の 22 番へのポート転送を設定する)。接続後、次を実行する。
+
+```bash
+export NIX_CONFIG=$'extra-experimental-features = nix-command flakes\naccept-flake-config = true'
+nix shell nixpkgs#git -c git clone https://github.com/shishi/nix-config.git
+cd nix-config
+umask 077
+cat > secrets/management-age-key.txt
+```
+
+`cat` が入力を待つので、パスワードマネージャーに控えた管理用 age 鍵を貼り付け、
+Enter を押してから Ctrl+D で閉じる(改行で終わらない行は Ctrl+D 1 回では閉じない)。
+続けて、貼り付けた鍵が `bootstrap.yaml` の暗号化に使われた鍵と一致することを確かめる。
+1 行目の出力と、2 行目の出力の `recipient:` の値が同じならよい。違う鍵でも
+ラッパーはディスクを消す前の復号で止まるが、ここで確かめれば準備の段階で気づける。
+
+```bash
+nix shell nixpkgs#age -c age-keygen -y secrets/management-age-key.txt
+grep recipient secrets/jupiter/bootstrap.yaml
+```
+
+最後に、`jupiter-install` の `ssh-copy-id` が対象機へ置く SSH 鍵を作る。この鍵は
+インストーラーへの接続にだけ使い、VM と一緒に消える。
+
+```bash
+ssh-keygen -t rsa -b 4096 -N '' -f ~/.ssh/id_rsa
+```
 
 ### 2.1 暗号化済みの秘密を準備する
 
@@ -174,6 +239,13 @@ ip -brief addr show
 
 ```bash
 nix run .#jupiter-install -- --target-host root@<target> --ssh-port <port>
+```
+
+§2.0 のライブ起動の VM から実行する場合は、§2.0 の `NIX_CONFIG` を export した
+シェルで次の形にする。
+
+```bash
+nix run .#jupiter-install -- --target-host root@<target> --ssh-port <port> --build-on remote
 ```
 
 `Successfully installed Lanzaboote.` と `installation finished!` が出れば、
