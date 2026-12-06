@@ -5,19 +5,6 @@
   ...
 }:
 {
-  flake.homeConfigurations = {
-    # username-only キー: nh / home-manager が user@hostname 不一致時に
-    # フォールバック解決する安定 ID(hostname 変更・WSL 複製に耐える)
-    "shishi" = withSystem "x86_64-linux" (
-      { pkgs, ... }:
-      inputs.home-manager.lib.homeManagerConfiguration {
-        inherit pkgs;
-        extraSpecialArgs = { inherit inputs; };
-        modules = [ ../hosts/ubuntu-wsl ];
-      }
-    );
-  };
-
   flake.nixosConfigurations =
     let
       mkNixos =
@@ -72,7 +59,6 @@
     {
       dns-osaka-1 = mkNixosAarch64 [ ../hosts/dns-osaka-1 ];
       jupiter = mkNixos [ ../hosts/jupiter ];
-      nixos-wsl = mkNixos [ ../hosts/nixos-wsl ];
       synth-gnome = mkSynth "gnome";
       synth-kde = mkSynth "kde";
     };

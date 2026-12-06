@@ -64,8 +64,7 @@
         };
 
       # provision 対象ホストの明示的な宣言(ホスト追加は <host>.nix + この 1 行)。
-      # nixosConfigurations の全ホストが対象ではない(synth-* は eval 専用、
-      # nixos-wsl は import 導入)。
+      # nixosConfigurations の全ホストが対象ではない(synth-* は eval 専用)。
       provisionedHosts = {
         jupiter = import ./jupiter.nix { inherit pkgs; };
         dns-osaka-1 = import ./dns-osaka-1.nix { inherit pkgs; };

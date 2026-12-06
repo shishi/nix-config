@@ -5,57 +5,22 @@
   perSystem =
     { pkgs, self', ... }:
     let
-      check-env = pkgs.writeShellApplication {
-        name = "check-env";
-        runtimeInputs = with pkgs; [
-          bash
-          coreutils
-          gnugrep
-          iproute2
-          getent
-          glibc.bin
-        ];
-        text = builtins.readFile ../../scripts/check-env.sh;
-      };
-      # sudo / apt / systemctl などホスト側 system tool を駆動する script 用。
-      # 依存は意図的に固定しない(nixpkgs の sudo は setuid を持たず動かない)。
-      mkScriptApp = name: description: script: {
-        type = "app";
-        meta.description = description;
-        program = "${pkgs.writeShellScript name ''
-          exec ${pkgs.bash}/bin/bash ${script} "$@"
-        ''}";
-      };
+      # jupiter の Home Manager が入れる rust-bootstrap と同じ derivation
+      # (home/core/rust.nix の script + my.rust.cargoTools の値)。home.path 全体を
+      # 経由すると GUI を含むユーザー環境まで realize することになるので、
+      # 該当パッケージだけを取り出す。
+      rustBootstrap =
+        let
+          hm = self.nixosConfigurations.jupiter.config.home-manager.users.shishi;
+          found = builtins.filter (p: (p.name or "") == "rust-bootstrap") hm.home.packages;
+        in
+        if builtins.length found == 1 then
+          builtins.head found
+        else
+          throw "jupiter の Home Manager に rust-bootstrap がちょうど 1 つ必要";
     in
     {
       apps = {
-        # standalone の公認適用経路(一本化)。
-        # 契約クリティカル check-env → 直接 activation → 成功記録。
-        # 素の `nh home switch` はガードを迂回するため使わない
-        switch = {
-          type = "app";
-          meta.description = "Check and apply the standalone Home Manager configuration";
-          program = "${pkgs.writeShellScript "switch" ''
-            set -euo pipefail
-            if [ "''${1:-}" != "--force" ]; then
-              ${check-env}/bin/check-env --critical
-            fi
-            ${self.homeConfigurations."shishi".activationPackage}/activate
-            state_dir="$HOME/.local/state/nix-config"
-            mkdir -p "$state_dir"
-            printf '%s %s\n' "$(hostname)" "${
-              self.rev or self.dirtyRev or "unknown"
-            }" > "$state_dir/last-applied"
-            echo "switch: applied and recorded"
-          ''}";
-        };
-
-        check-env = {
-          type = "app";
-          meta.description = "Check host prerequisites for this configuration";
-          program = "${check-env}/bin/check-env";
-        };
-
         # CI の Readest 互換性テスト。Docker と Nix は実行ホストのものを使う。
         readest-compat-test = {
           type = "app";
@@ -79,11 +44,10 @@
           }/bin/readest-compat-test";
         };
 
-        # rust-bootstrap: HM 側と同一実体(home/core/rust.nix と同じ script + tools 既定値)
         rust-bootstrap = {
           type = "app";
           meta.description = "Set up the Rust toolchain";
-          program = "${self.homeConfigurations."shishi".config.home.path}/bin/rust-bootstrap";
+          program = "${rustBootstrap}/bin/rust-bootstrap";
         };
 
         # 新規マシンの初期設営(clone → dotfiles setup → nix 適用 → 鍵の案内)。
@@ -122,16 +86,6 @@
           }/bin/update";
         };
         default = self'.apps.update;
-
-        setup-sudo-nopasswd =
-          mkScriptApp "setup-sudo-nopasswd" "Configure passwordless sudo"
-            ../../scripts/setup-sudo-nopasswd.sh;
-        setup-trusted-user =
-          mkScriptApp "setup-trusted-user" "Configure the Nix trusted user"
-            ../../scripts/setup-nix-trusted-user.sh;
-        install-system-packages =
-          mkScriptApp "install-system-packages" "Install host system packages"
-            ../../scripts/install-system-packages.sh;
       };
     };
 }

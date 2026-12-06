@@ -107,7 +107,7 @@ in
             # (VM リハーサルで実測)。手で再実行する経路を示す。
             # 統合ホストの当該ユニットは system 側なので sudo が要る。
             echo "skk: could not fetch dictionary within budget." >&2
-            echo "skk: retry with 'sudo systemctl restart home-manager-${config.home.username}.service' (NixOS) or 'nix run .#switch' (standalone)" >&2
+            echo "skk: retry with 'sudo systemctl restart home-manager-${config.home.username}.service'" >&2
           fi
         fi
         if [ -f ${skkDictL} ] && { [ ! -f ${yaskkservDict} ] || [ ${skkDictL} -nt ${yaskkservDict} ]; }; then

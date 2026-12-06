@@ -59,14 +59,6 @@
     gdb
     lldb
 
-    # fonts
-    noto-fonts
-    noto-fonts-cjk-sans
-    noto-fonts-cjk-serif
-    noto-fonts-color-emoji
-    udev-gothic
-    udev-gothic-nf
-
     # 言語ランタイム
     # ruby はプロジェクト側(.ruby-version 追従)と供給元を揃えるため nixpkgs-ruby から。
     # "ruby-3.4" は 3.4 系の最新パッチを指す(旧 pkgs.ruby_3_4 と同じ粒度)

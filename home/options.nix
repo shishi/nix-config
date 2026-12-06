@@ -1,12 +1,6 @@
 { lib, config, ... }:
 {
   options.my = {
-    gui.enable = lib.mkOption {
-      type = lib.types.bool;
-      default = false;
-      description = "GUI アプリを導入するか(WSLg 含む。DE セッションの有無とは別概念)";
-    };
-
     desktopSession = lib.mkOption {
       type = lib.types.nullOr (
         lib.types.enum [
@@ -67,6 +61,4 @@
       description = "cargo-binstall で存在保証 + 撤去するツール(crate 名と提供バイナリ)";
     };
   };
-
-  config.my.gui.enable = lib.mkDefault (config.my.desktopSession != null);
 }

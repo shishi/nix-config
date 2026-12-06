@@ -160,12 +160,6 @@ in
           use_global_blocked_services = true;
         }
         {
-          name = "earth-ubuntu";
-          ids = [ "100.107.214.2" ];
-          use_global_settings = true;
-          use_global_blocked_services = true;
-        }
-        {
           name = "earth";
           ids = [ "100.114.45.65" ];
           use_global_settings = true;

@@ -19,7 +19,7 @@ rec {
     "nix-config-r2-1:0les2BkGLxYR8j0F3TazVPs2N0ki/SX9wb8Vdeny4+s="
     "nixpkgs-ruby.cachix.org-1:vrcdi50fTolOxWCZZkw0jakOnUI1T19oYJ+PRYdK4SM="
   ];
-  # HM / NixOS の nix.settings 用
+  # NixOS の nix.settings 用
   forNixSettings = {
     always-allow-substitutes = true;
     substituters = substituters;

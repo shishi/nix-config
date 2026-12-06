@@ -14,7 +14,8 @@
       if [ ! -e "$HOME/dev/src/github.com/shishi/nix-config/.git" ] || [ ! -e "$HOME/dev/src/github.com/shishi/dotfiles/.git" ]; then
         echo "[未設営] nix run github:shishi/nix-config#bootstrap を実行すること"
       elif [ ! -f "$HOME/.ssh/id_rsa" ]; then
-        echo "[鍵未持込] install -d -m 700 ~/.ssh && scp earth:.ssh/id_rsa ~/.ssh/id_rsa && chmod 600 ~/.ssh/id_rsa"
+        echo "[鍵未持込] install -d -m 700 ~/.ssh && install -m 600 /mnt/mars/shishi/id_rsa ~/.ssh/id_rsa && ssh-keygen -y -f ~/.ssh/id_rsa > ~/.ssh/id_rsa.pub"
+        echo "  (/mnt/mars/shishi が無いマシンは nix run github:shishi/nix-config#bootstrap の案内に従う)"
       fi
     fi
   '';

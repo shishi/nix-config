@@ -1,4 +1,4 @@
-{ lib, ... }:
+{ ... }:
 {
   # skk / gui は opt-in(home/optional/)。使うホストが名前で import する
   imports = [
@@ -16,7 +16,4 @@
     PAGER = "less";
     LESS = "-R";
   };
-
-  # standalone ホスト(hosts/ubuntu-wsl)でのみ true にする(mkDefault で上書き可能に)
-  programs.home-manager.enable = lib.mkDefault false;
 }

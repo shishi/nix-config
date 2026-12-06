@@ -1,9 +1,7 @@
 { pkgs, ... }:
 {
-  # フォント実体はシステム側にも置く。home/core/packages.nix 側の宣言は残す
-  # (WSL ホストは NixOS の fonts モジュールを使えないため)。
-  # 同一 derivation なので nix store 上は共有され、ディスクは増えない。
-  # システム側に置く理由は SDDM のログイン画面など home の外で描画される箇所に効かせるため。
+  # フォントはシステム側だけに置く。SDDM のログイン画面など home の外で描画される
+  # 箇所にも効かせるため。
   fonts.packages = with pkgs; [
     noto-fonts
     noto-fonts-cjk-sans

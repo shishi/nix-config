@@ -12,8 +12,8 @@
     inputs.codex-desktop-linux.homeManagerModules.default
   ];
 
-  # セッション不要・WSLg でも動く GUI 共通セット
-  config = lib.mkIf config.my.gui.enable {
+  # DE セッションに依存しない GUI 共通セット
+  config = lib.mkIf (config.my.desktopSession != null) {
     # 既定ブラウザ(XDG 経路)。宣言が無いと mimeinfo.cache の走査順で決まり、
     # 何が既定になるかがパッケージの増減で変わる。実機では Edge が開く事故が
     # 起きた(KDE 経路の話は home/optional/gui/kde.nix の BrowserApplication 参照)。

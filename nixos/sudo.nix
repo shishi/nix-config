@@ -7,8 +7,7 @@
 #
 # security.sudo.wheelNeedsPassword = false は wheel 全員に効くため使わない。
 # 現状 wheel は shishi だけだが、将来ユーザーを足したときに黙って権限が
-# 広がるのを避ける。earth では scripts/setup-sudo-nopasswd.sh が同じ状態を
-# 作っており、NixOS 側はその宣言的な対応物にあたる。
+# 広がるのを避ける。
 #
 # **リモート認証は SSH 鍵のみではない。**
 # jupiter は RDP(krdpserver)を Tailscale ネットワークへ公開しており、そこは

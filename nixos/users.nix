@@ -12,7 +12,6 @@
 # 常に真で何も止めない。実際に止めているのは flake/checks.nix の
 # boot-contract で、jupiter の initrd SSH 鍵がここから導出されるため
 # ここを空にすると nonEmpty で落ちる(鍵を空にして実測)。
-# **nixos-wsl 側にはこの守りが無い。**
 #
 # この変更は既にインストール済みのホストの /etc/shadow を書き換えない
 # (mutableUsers = true では既存ユーザーの shadow を触らない)。旧
