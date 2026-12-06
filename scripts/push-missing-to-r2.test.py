@@ -64,6 +64,20 @@ class PublicationTest(unittest.TestCase):
                 uploader.publish('cache', outputs, sources, object(), 'key')
             self.assertEqual([call.args[1] for call in upload.call_args_list], [ROOT])
 
+    def test_mirrors_paths_served_only_by_numtide(self):
+        with tempfile.TemporaryDirectory() as directory:
+            outputs = Path(directory) / 'outputs'
+            outputs.write_text(ROOT + '\n')
+            closure = {p: {'narHash': 'sha256-test', 'narSize': 1, 'references': []} for p in PATHS[:4]}
+            sources = ['https://cache.nixos.org', uploader.NUMTIDE_CACHE, 'https://r2.example']
+            served_by = {ROOT: set(), PATHS[1]: {'https://cache.nixos.org'},
+                         PATHS[2]: {uploader.NUMTIDE_CACHE},
+                         PATHS[3]: {'https://cache.nixos.org', uploader.NUMTIDE_CACHE}}
+            with patch.object(uploader, 'nix_json', return_value=closure), patch.object(uploader, 'available', side_effect=lambda source, path: source in served_by[path]), patch.object(uploader, 'upload') as upload:
+                _, required = uploader.publish('cache', outputs, sources, object(), 'key')
+            self.assertEqual([call.args[1] for call in upload.call_args_list], [ROOT, PATHS[2]])
+            self.assertEqual(required, [ROOT, PATHS[2]])
+
     def test_lookup_error_prevents_every_write(self):
         with tempfile.TemporaryDirectory() as directory:
             outputs = Path(directory) / 'outputs'
@@ -225,3 +239,4 @@ class RetentionTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
