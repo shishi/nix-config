@@ -21,7 +21,7 @@ let
   # 更新がサーバーへ届かない端末でも期限内なら同期を続けられるよう、1 年有効にする。
   accessTokenLifetime = toString (365 * 24 * 60 * 60);
   readestBranch = "shishi";
-  readestRev = "9fdcc9a9b1766636356be7fc101009ef1f43fd73";
+  readestRev = "8024bf3a386667b5df7f41461fbc0c089de5e691";
   source = builtins.fetchGit {
     url = "https://github.com/shishi/readest.git";
     ref = "refs/heads/${readestBranch}";
