@@ -299,11 +299,11 @@
     "heeler": {
       "flake": false,
       "locked": {
-        "lastModified": 1796568810,
-        "narHash": "sha256-PPS3maoDPmcaA8/hbP5fOe+KYftcc3axXobwAYZJp5s=",
+        "lastModified": 1796578212,
+        "narHash": "sha256-V7yPs0ymey1dAriqKBQXI9g5EqonVYs49KWrc9JZsNI=",
         "owner": "ZingerLittleBee",
         "repo": "Heeler",
-        "rev": "70ac9de2908fb07b17bbdb0eb8991d2202af07ba",
+        "rev": "a65662a93b8b576b45ed68601825d69fe755798a",
         "type": "github"
       },
       "original": {
