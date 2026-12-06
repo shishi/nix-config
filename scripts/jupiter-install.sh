@@ -179,8 +179,8 @@ validate_primary_credential_file() {
 extract_and_validate() {
   luks_key="$tmpdir/luks.key"
   login_password="$tmpdir/login-password"
-  ssh_private_key="$tmpdir/id_ed25519"
-  ssh_public_key="$tmpdir/id_ed25519.pub"
+  ssh_private_key="$tmpdir/id_rsa"
+  ssh_public_key="$tmpdir/id_rsa.pub"
   gpg_secret_key="$tmpdir/gpg-secret.asc"
   jupiter_age_key="$tmpdir/jupiter-age-key.txt"
   password_hash="$tmpdir/shishi-password-hash"
@@ -217,8 +217,8 @@ build_extra_files() {
     "$extra_files/var/lib/sops-nix"
   chmod 755 "$extra_files" "$extra_files/home" "$extra_files/var" "$extra_files/var/lib"
   chmod 700 "$extra_files/home/shishi" "$extra_files/home/shishi/.ssh" "$extra_files/var/lib/secrets" "$extra_files/var/lib/sops-nix"
-  install -m 600 "$ssh_private_key" "$extra_files/home/shishi/.ssh/id_ed25519"
-  install -m 644 "$ssh_public_key" "$extra_files/home/shishi/.ssh/id_ed25519.pub"
+  install -m 600 "$ssh_private_key" "$extra_files/home/shishi/.ssh/id_rsa"
+  install -m 644 "$ssh_public_key" "$extra_files/home/shishi/.ssh/id_rsa.pub"
   install -m 600 "$gpg_secret_key" "$extra_files/home/shishi/gpg-secret.asc"
   install -m 600 "$password_hash" "$extra_files/var/lib/secrets/shishi-password-hash"
   install -m 600 "$jupiter_age_key" "$extra_files/var/lib/sops-nix/key.txt"
@@ -285,7 +285,7 @@ verify_delivered_secrets() {
   printf 'jupiter-install: 配送された秘密の一覧(期待: .ssh と SSH 鍵は 1000:100、age 鍵とハッシュは root:root、秘密は 0600、SSH 公開鍵は 0644):\n'
   target_ssh 'find /mnt/home/shishi/.ssh -maxdepth 1 -printf "%M %U:%G %p\n" | sort; find /mnt/var/lib/secrets /mnt/var/lib/sops-nix -maxdepth 1 -printf "%M %U:%G %p\n" | sort' || \
     die '配送された秘密の一覧を取得できない'
-  target_ssh 'test -s /mnt/home/shishi/.ssh/id_ed25519 && test -s /mnt/home/shishi/gpg-secret.asc && test -s /mnt/var/lib/secrets/shishi-password-hash && test -s /mnt/var/lib/sops-nix/key.txt' || \
+  target_ssh 'test -s /mnt/home/shishi/.ssh/id_rsa && test -s /mnt/home/shishi/gpg-secret.asc && test -s /mnt/var/lib/secrets/shishi-password-hash && test -s /mnt/var/lib/sops-nix/key.txt' || \
     die '配送された秘密に空のファイルがある'
   printf 'jupiter-install: 配送された秘密はすべて空でない\n'
 }

@@ -13,8 +13,8 @@
     if [ "$(id -u)" != "0" ]; then
       if [ ! -e "$HOME/dev/src/github.com/shishi/nix-config/.git" ] || [ ! -e "$HOME/dev/src/github.com/shishi/dotfiles/.git" ]; then
         echo "[未設営] nix run github:shishi/nix-config#bootstrap を実行すること"
-      elif [ ! -f "$HOME/.ssh/id_ed25519" ]; then
-        echo "[鍵未持込] install -d -m 700 ~/.ssh && scp earth:.ssh/id_ed25519 ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519"
+      elif [ ! -f "$HOME/.ssh/id_rsa" ]; then
+        echo "[鍵未持込] install -d -m 700 ~/.ssh && scp earth:.ssh/id_rsa ~/.ssh/id_rsa && chmod 600 ~/.ssh/id_rsa"
       fi
     fi
   '';

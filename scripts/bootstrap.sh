@@ -66,15 +66,15 @@ push と private repo(agent-memory)には鍵が要る。
 
 共有鍵(shared/authorized-keys.nix の 1 本)を earth から持ち込む:
   install -d -m 700 ~/.ssh
-  scp earth:.ssh/id_ed25519 ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
+  scp earth:.ssh/id_rsa ~/.ssh/id_rsa && chmod 600 ~/.ssh/id_rsa
   # NixOS 実機では checked nixos-anywhere wrapper が SSH / GPG 鍵を配送する。
   # ここに来た場合は docs/jupiter-install-runbook.md の暗号化 install workflow を確認する
 
 代替(earth に届かない等): このマシン専用の鍵を作って GitHub に登録する
-(既存の ~/.ssh/id_ed25519 が居る場合は keygen を飛ばして登録だけ行う。
+(既存の ~/.ssh/id_rsa が居る場合は keygen を飛ばして登録だけ行う。
  上書き承諾すると既存鍵を失う):
-  [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -t ed25519
+  [ -f ~/.ssh/id_rsa ] || ssh-keygen -t rsa -b 4096
   gh auth login          # ブラウザのデバイスコード認証
-  gh ssh-key add ~/.ssh/id_ed25519.pub --title "$(hostname)"
+  gh ssh-key add ~/.ssh/id_rsa.pub --title "$(hostname)"
 EOF
 fi

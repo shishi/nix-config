@@ -59,11 +59,11 @@ known_hosts=${SSH_KNOWN_HOSTS_FILE:-$HOME/.ssh/known_hosts}
 # 照合が通らなければ何も記録せず停止する。以降の全接続はこの記録と照合される。
 ensure_host_key() {
   ssh-keygen -F "$target_ip" -f "$known_hosts" >/dev/null 2>&1 && return 0
-  [ -f "$HOME/.ssh/id_ed25519.pub" ] || die "公開鍵が無い: $HOME/.ssh/id_ed25519.pub"
+  [ -f "$HOME/.ssh/id_rsa.pub" ] || die "公開鍵が無い: $HOME/.ssh/id_rsa.pub"
   ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no "ubuntu@$target_ip" \
     'cat ~/.ssh/authorized_keys' | ssh-keygen -lf /dev/stdin | \
-    grep -qF "$(ssh-keygen -lf "$HOME/.ssh/id_ed25519.pub" | awk '{print $2}')" || \
-    die '対象ホストの authorized_keys に自分の公開鍵を確認できない。~/.ssh/id_ed25519 が instance 作成時に登録した鍵と同じマシンで実行しているか確認すること。鍵が正しいのに失敗する場合は経路が本物のサーバーに繋がっていない可能性があるため続行しないこと'
+    grep -qF "$(ssh-keygen -lf "$HOME/.ssh/id_rsa.pub" | awk '{print $2}')" || \
+    die '対象ホストの authorized_keys に自分の公開鍵を確認できない。~/.ssh/id_rsa が instance 作成時に登録した鍵と同じマシンで実行しているか確認すること。鍵が正しいのに失敗する場合は経路が本物のサーバーに繋がっていない可能性があるため続行しないこと'
   ssh-keyscan -t ed25519 "$target_ip" >>"$known_hosts" || die 'host key を取得できない'
 }
 

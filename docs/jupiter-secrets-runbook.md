@@ -50,7 +50,7 @@ ASCII だけの値ではバイト数と文字数が一致する。暗号文だ�
 
 前提:
 
-- `~/.ssh/id_ed25519`
+- `~/.ssh/id_rsa`
 - グローバル Git 設定の `user.signingkey` が参照する GPG 署名秘密鍵
 - `auth_keys` スコープと `tag:jupiter` を持つ、`tskey-client-` で始まる
   Tailscale OAuth クライアントシークレット（クライアント ID や通常の認証キーではない）

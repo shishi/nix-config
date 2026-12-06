@@ -217,7 +217,7 @@ resource "oci_core_instance" "this" {
   }
 
   metadata = {
-    ssh_authorized_keys = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILarf1PUuzo6XLQNwnOf2IZeyCqXGxgNdrSJUjgbp/94"
+    ssh_authorized_keys = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDAX1IDOKwgOsmsQiycgXHkULdSISwLxfrKOlqcWDJJZuJ7UMOB/ZkZ63JejqbWZ/tVXXsFOO5lD++dWT992qi7U5R/FJHmmHGyDKR2BseOeZ97Iv3rZbpWMQP7QKJL4rn8AfiQS39NUSIVoMdJ5qlrE+WqUc5BZjL++I1iJHuVAyynyObGeeiT5wN6+kbqSM2JwnWZ928Wbk/CY62wm+Gi+1bJuidHOIaZbd8eNAwIeV1rl6nNNU8dual/8vkNUlVxhzLtINlom6N2MoA301XB+pl/7HHAmR1NkEsv5r0bVLNUZYvmbiqKPaFl8j8Y4lhsJbaUrqX/Ql0FDi9mMSwmkkGKwcV0br2v/9A+I7MqPxl68vcuK4JgaadVUPDwEqTS66ChD1ftZsaWlxQ4IelwIESN+6IzVx8DqFWWhtiR/EtfC/ZR5c+6yaDpIpkkDXYS8aZiM/3jWAYjqBz3hFTtcUdY9lpVx2dCIfKQBO7edFcFPabtAY9Ez6XqYZu/SS57ttwACMzIOJQ8hXP9SthT+P2NIPWPdaoXDa1oKgKMIIr/zHkf/hhL3ZTke7jw37PqXXTKRQXHrXi4spuuEbTruAYW2CEMrZrGBj0U3IPGKYLvLh7mDPgCxE0Z307Na9yHB8OMdcIpZ4l58EV37k4tYirZTm+7oZnYh2nE7ZeYAw=="
   }
 
   # Always Free A1 の idle 回収判定に使われる Monitoring は必ず有効を維持する
@@ -282,5 +282,9 @@ resource "oci_core_instance" "this" {
 
   lifecycle {
     prevent_destroy = true
+    # metadata の ssh_authorized_keys は作成時の cloud-init だけが読む。既存 instance では
+    # 変更が反映されず、ログイン鍵は nixos/users.nix が決める。鍵を差し替えたときの差分で
+    # plan の合格条件(No changes)を崩さないよう無視する。
+    ignore_changes = [metadata]
   }
 }

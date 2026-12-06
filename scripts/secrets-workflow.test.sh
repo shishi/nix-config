@@ -68,7 +68,7 @@ prepare_source_keys() {
 
   mkdir -p "$test_home/.ssh" "$test_home/.gnupg"
   chmod 700 "$test_home/.gnupg"
-  ssh-keygen -q -t ed25519 -N '' -f "$test_home/.ssh/id_ed25519"
+  ssh-keygen -q -t rsa -b 4096 -N '' -f "$test_home/.ssh/id_rsa"
   HOME="$test_home" GNUPGHOME="$test_home/.gnupg" \
     gpg --batch --pinentry-mode loopback --passphrase '' \
     --quick-generate-key 'Secrets Workflow Test <secrets-workflow@example.test>' default default never
@@ -438,8 +438,8 @@ extra_path_log=${FAKE_EXTRA_PATH_LOG:?}
 
 # 期待する配送物は FAKE_EXTRA_SPEC(path:mode の行)で上書きできる。
 # 既定は jupiter の配送物。dns-osaka-1 のテストが自分の配送物を渡す。
-jupiter_extra_spec='home/shishi/.ssh/id_ed25519:600
-home/shishi/.ssh/id_ed25519.pub:644
+jupiter_extra_spec='home/shishi/.ssh/id_rsa:600
+home/shishi/.ssh/id_rsa.pub:644
 home/shishi/gpg-secret.asc:600
 var/lib/secrets/shishi-password-hash:600
 var/lib/sops-nix/key.txt:600'
@@ -586,7 +586,7 @@ prepare_dns_fixture() {
       dns-bootstrap.json
   ) >"$repo/secrets/dns-osaka-1/bootstrap.yaml"
   write_dns_runtime '.'
-  printf '129.225.177.221 %s\n' "$(cut -d' ' -f1,2 "$test_home/.ssh/id_ed25519.pub")" >"$test_home/.ssh/known_hosts"
+  printf '129.225.177.221 %s\n' "$(cut -d' ' -f1,2 "$test_home/.ssh/id_rsa.pub")" >"$test_home/.ssh/known_hosts"
   (
     cd "$repo"
     git add scripts/dns-osaka-1-install.sh
@@ -1537,7 +1537,7 @@ test_dns_install_rejects_bad_preconditions() {
     fail "failed key verification was not reported"
   test ! -e "$test_home/.ssh/known_hosts" || \
     fail "wrapper recorded a host key despite failed verification"
-  printf '129.225.177.221 %s\n' "$(cut -d' ' -f1,2 "$test_home/.ssh/id_ed25519.pub")" >"$test_home/.ssh/known_hosts"
+  printf '129.225.177.221 %s\n' "$(cut -d' ' -f1,2 "$test_home/.ssh/id_rsa.pub")" >"$test_home/.ssh/known_hosts"
   write_dns_runtime 'del(."freshrss-api-password")'
   if run_dns_wrapper >"$work/wrapper.stdout" 2>"$work/wrapper.stderr"; then
     fail "dns wrapper accepted an incomplete runtime secret"

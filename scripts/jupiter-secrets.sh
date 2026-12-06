@@ -70,7 +70,7 @@ select_tmpfs_root() {
 }
 
 require_source_keys() {
-  ssh_private_key="$HOME/.ssh/id_ed25519"
+  ssh_private_key="$HOME/.ssh/id_rsa"
   [ -f "$ssh_private_key" ] || die "SSH 秘密鍵が無い: $ssh_private_key"
   ssh-keygen -y -f "$ssh_private_key" >/dev/null 2>&1 || die 'SSH 秘密鍵を読み取れない'
 
