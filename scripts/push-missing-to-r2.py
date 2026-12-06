@@ -18,6 +18,9 @@ import urllib.error
 import urllib.request
 
 STORE_PATH = re.compile(r'/nix/store/[0-9a-z]{32}-[^/\s]+')
+# llm-agents packages are served only by the numtide cache, whose entries can
+# disappear; always retain them in R2 so their absence never forces a rebuild.
+RETAINED_PACKAGE = re.compile(r'/nix/store/[0-9a-z]{32}-(?:codex|herdr-core|herdr-app|claude-code|claude-desktop|chatgpt|antigravity-cli|antigravity-hub|1password-cli)-[0-9].*')
 RETRYABLE_HTTP_STATUS = {408, 429, 500, 502, 503, 504}
 
 
@@ -115,9 +118,12 @@ def publish(bucket, outputs_file, sources, client, key_file):
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
         found = list(pool.map(source_for, closure))
     absent = [path for path, source in zip(closure, found) if source is None]
-    required = [path for path, source in zip(closure, found) if source is None or source == sources[-1]]
+    retained = [path for path, source in zip(closure, found)
+                if source != sources[-1] and RETAINED_PACKAGE.fullmatch(path)]
+    required = [path for path, source in zip(closure, found)
+                if source is None or source == sources[-1] or path in retained]
     print(f'{len(absent)} paths are missing from all configured caches', flush=True)
-    for path in absent:
+    for path in absent + [path for path in retained if path not in absent]:
         upload(bucket, path, closure[path], client, key_file)
     return outputs, required
 
