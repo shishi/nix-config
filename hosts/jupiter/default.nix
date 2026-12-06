@@ -423,6 +423,23 @@ in
 
   # 自宅サーバー運用: SSH 常時 + Docker(unix socket のみ)
   services.openssh.enable = true;
+
+  # 2026-12-02 の NSA 勧告(PP-26-4956)が EdDSA と P-384/P-521 以外の楕円曲線を
+  # 洗い出し対象にしたことを受けた設定。X25519 / Ed25519 単独に頼る方式を外す。
+  # - 鍵交換: ポスト量子ハイブリッドを優先し、PQ 非対応の Windows 標準 ssh(9.5)
+  #   向けには楕円曲線を使わない group16 を残す。
+  # - ホスト鍵: ML-DSA ハイブリッドと RSA 4096。Ed25519 単独は出さない。
+  # - ユーザー鍵: Ed25519 単独を受け付けない(shishi の鍵は RSA 4096 に移行済み)。
+  services.openssh.settings = {
+    KexAlgorithms = [
+      "mlkem768x25519-sha256"
+      "sntrup761x25519-sha512"
+      "sntrup761x25519-sha512@openssh.com"
+      "diffie-hellman-group16-sha512"
+    ];
+    HostKeyAlgorithms = "ssh-mldsa44-ed25519,rsa-sha2-512,rsa-sha2-256";
+    PubkeyAcceptedAlgorithms = "ssh-mldsa44-ed25519,rsa-sha2-512,rsa-sha2-256";
+  };
   virtualisation.docker.enable = true;
 
   # Google Play 付き Android Emulator。
