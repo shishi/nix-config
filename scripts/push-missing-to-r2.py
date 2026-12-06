@@ -19,6 +19,11 @@ import urllib.request
 
 STORE_PATH = re.compile(r'/nix/store/[0-9a-z]{32}-[^/\s]+')
 RETRYABLE_HTTP_STATUS = {408, 429, 500, 502, 503, 504}
+# llm-agents のパッケージはこのキャッシュからしか取得できず、ここで欠落すると
+# ソースビルドに落ちる。2026-12-05 の run 47504637302 では codex-0.172.0 の
+# ビルド中に cache-system (jupiter) が 60 分の制限へ到達した。そのため、この
+# キャッシュだけにあるパスは R2 にも複製し、世代の保持対象に含める。
+NUMTIDE_CACHE = 'https://cache.numtide.com'
 
 
 def nix_json(*args):
@@ -108,16 +113,19 @@ def publish(bucket, outputs_file, sources, client, key_file):
         raise ValueError('Invalid or empty closure')
     print(f'Checking {len(closure)} paths against {len(sources)} caches', flush=True)
 
-    def source_for(path):
-        return next((source for source in sources if available(source, path)), None)
+    def sources_for(path):
+        return [source for source in sources if available(source, path)]
 
     # Complete every lookup before publishing: errors must not turn into misses.
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
-        found = list(pool.map(source_for, closure))
-    absent = [path for path, source in zip(closure, found) if source is None]
-    required = [path for path, source in zip(closure, found) if source is None or source == sources[-1]]
+        found = list(pool.map(sources_for, closure))
+    absent = [path for path, hits in zip(closure, found) if not hits]
+    mirrored = [path for path, hits in zip(closure, found) if hits == [NUMTIDE_CACHE]]
+    required = [path for path, hits in zip(closure, found)
+                if not hits or hits == [NUMTIDE_CACHE] or sources[-1] in hits]
     print(f'{len(absent)} paths are missing from all configured caches', flush=True)
-    for path in absent:
+    print(f'{len(mirrored)} paths are served only by the Numtide cache and are mirrored to R2', flush=True)
+    for path in absent + mirrored:
         upload(bucket, path, closure[path], client, key_file)
     return outputs, required
 
@@ -244,3 +252,4 @@ if __name__ == '__main__':
     except Exception as error:
         print(f'Cache publication failed: {error}', file=sys.stderr)
         sys.exit(1)
+
