@@ -373,10 +373,13 @@ in
       "tailscaled.service"
     ];
     wants = [ "tailscaled-autoconnect.service" ];
+    # adguardhome-doh も同じ serve 設定を書き換える。同時に走ると etag の
+    # 不一致で片方が失敗し、nixos-rebuild switch が status 4 で終わるため直列にする。
     after = [
       "nginx.service"
       "tailscaled.service"
       "tailscaled-autoconnect.service"
+      "adguardhome-doh.service"
     ];
     path = [ config.services.tailscale.package ];
     script = ''
