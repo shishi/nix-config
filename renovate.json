@@ -75,6 +75,17 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
+        "/^pkgs/agentgateway/default\\.nix$/"
+      ],
+      "matchStrings": [
+        "\\btag\\s*=\\s*\"(?<currentValue>v[0-9][^\"]*)\";\\s*sha256\\s*=\\s*\"(?<currentDigest>[a-f0-9]{64})\";"
+      ],
+      "depNameTemplate": "agentgateway/agentgateway",
+      "datasourceTemplate": "custom.agentgateway"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
         "/^pkgs/oracle-cloud-agent/default\\.nix$/"
       ],
       "matchStrings": [
@@ -114,6 +125,12 @@
       "defaultRegistryUrlTemplate": "https://api.github.com/repos/benoitpetit/xsh/releases?per_page=100",
       "transformTemplates": [
         "{\"releases\": [$[draft = false and prerelease = false and assets[name = \"xsh-linux-amd64\"].digest].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[name = \"xsh-linux-amd64\"].digest, \"sha256:\")}]}"
+      ]
+    },
+    "agentgateway": {
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/agentgateway/agentgateway/releases?per_page=100",
+      "transformTemplates": [
+        "{\"releases\": [$[draft = false and prerelease = false and assets[name = \"agentgateway-linux-amd64\"].digest].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[name = \"agentgateway-linux-amd64\"].digest, \"sha256:\")}]}"
       ]
     }
   },

@@ -13,7 +13,7 @@ let
       configKey = "openai-mcp-slate-config";
     }
     {
-      name = "secondary";
+      name = "work";
       apiKey = "openai-mcp-secondary-api-key";
       configKey = "openai-mcp-secondary-config";
     }
@@ -25,6 +25,53 @@ let
   package = pkgs.callPackage ../../pkgs/tunnel-client { };
   xsh = pkgs.callPackage ../../pkgs/xsh { };
   xshPort = "8180";
+  agentgateway = pkgs.callPackage ../../pkgs/agentgateway { };
+  slate = config.systemd.services.slate.environment;
+  gatewayUpstreams = [
+    "slate.service"
+    "xsh-mcp.service"
+  ];
+  gatewayPort = 18190;
+  readinessAddr = "127.0.0.1:18191";
+  gatewayConfig = pkgs.writeText "mcp-gateway.json" (
+    builtins.toJSON {
+      config = {
+        adminAddr = "off";
+        statsAddr = "off";
+        inherit readinessAddr;
+      };
+      gateways.default = {
+        bindAddress = "127.0.0.1";
+        port = gatewayPort;
+      };
+      mcp = {
+        gateways = [ "default" ];
+        prefixMode = "always";
+        failureMode = "failOpen";
+        policies.timeout.backendRequestTimeout = "60s";
+        targets = [
+          {
+            name = "slate";
+            mcp = {
+              host = "127.0.0.1";
+              port = lib.toInt slate.PORT;
+              path = "/mcp";
+            };
+            policies.requestHeaderModifier.set.Host = lib.removePrefix "https://" slate.SLATE_ALLOWED_ORIGIN;
+          }
+          {
+            name = "xsh";
+            mcp = {
+              host = "127.0.0.1";
+              port = lib.toInt xshPort;
+              path = "/mcp";
+            };
+          }
+        ];
+      };
+    }
+  );
+  tunnelArgs = "--config %d/config --control-plane.api-key=file:%d/api-key --mcp.server-url=url=http://127.0.0.1:${toString gatewayPort}/mcp,channel=main --mcp.oauth-discovery=disabled";
 in
 {
   config = lib.mkMerge (
@@ -69,6 +116,51 @@ in
             RestartSec = "15s";
           };
         };
+        systemd.services.mcp-gateway = {
+          description = "Loopback gateway for MCP servers";
+          wantedBy = [ "multi-user.target" ];
+          wants = gatewayUpstreams;
+          after = gatewayUpstreams;
+          path = [
+            pkgs.coreutils
+            pkgs.curl
+          ];
+          environment.MCP_GATEWAY_CONFIG = gatewayConfig;
+          script = ''
+            SESSION_KEY="$(${pkgs.openssl}/bin/openssl rand -hex 32)"
+            export SESSION_KEY
+            exec ${lib.getExe agentgateway} -f "$MCP_GATEWAY_CONFIG"
+          '';
+          postStart = ''
+            for attempt in $(seq 1 60); do
+              if curl --fail --silent --max-time 1 http://${readinessAddr}/healthz/ready >/dev/null; then
+                exit 0
+              fi
+              sleep 1
+            done
+            echo "MCP gateway did not become ready at ${readinessAddr}" >&2
+            exit 1
+          '';
+          serviceConfig = {
+            DynamicUser = true;
+            NoNewPrivileges = true;
+            PrivateTmp = true;
+            PrivateDevices = true;
+            ProtectSystem = "strict";
+            ProtectHome = true;
+            ProtectProc = "invisible";
+            ProtectKernelTunables = true;
+            ProtectKernelModules = true;
+            ProtectControlGroups = true;
+            RestrictSUIDSGID = true;
+            CapabilityBoundingSet = "";
+            IPAddressDeny = "any";
+            IPAddressAllow = "localhost";
+            UMask = "0077";
+            Restart = "on-failure";
+            RestartSec = "5s";
+          };
+        };
         warnings =
           lib.optional (!(configured (builtins.head tunnels)))
             "Slate MCP tunnel is not configured. Run nix run .#jupiter-secrets in nix-config, then rebuild jupiter.";
@@ -77,7 +169,6 @@ in
     ++ map (
       tunnel:
       lib.mkIf (configured tunnel) {
-        services.tailscale.enable = true;
         sops.secrets = {
           "${tunnel.apiKey}" = {
             restartUnits = [ "openai-mcp-tunnel-${tunnel.name}.service" ];
@@ -87,26 +178,19 @@ in
           };
         };
         systemd.services."openai-mcp-tunnel-${tunnel.name}" = {
-          description = "Slate private OpenAI MCP tunnel";
+          description = "OpenAI MCP tunnel (${tunnel.name})";
           wantedBy = [ "multi-user.target" ];
           wants = [
             "network-online.target"
-            "tailscaled-autoconnect.service"
-            "slate.service"
-            "slate-serve.service"
+            "mcp-gateway.service"
           ];
-          requires = [ "tailscaled.service" ];
-          # doctor in ExecStartPre fails on the 502 returned while Slate is still starting.
           after = [
             "network-online.target"
-            "tailscaled.service"
-            "tailscaled-autoconnect.service"
-            "slate.service"
-            "slate-serve.service"
+            "mcp-gateway.service"
           ];
           serviceConfig = {
-            ExecStartPre = "${lib.getExe package} doctor --config %d/config --control-plane.api-key=file:%d/api-key --explain";
-            ExecStart = "${lib.getExe package} run --config %d/config --control-plane.api-key=file:%d/api-key";
+            ExecStartPre = "${lib.getExe package} doctor ${tunnelArgs} --explain";
+            ExecStart = "${lib.getExe package} run ${tunnelArgs}";
             LoadCredential = [
               "api-key:${config.sops.secrets.${tunnel.apiKey}.path}"
               "config:${config.sops.secrets.${tunnel.configKey}.path}"

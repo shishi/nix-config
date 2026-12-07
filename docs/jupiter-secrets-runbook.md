@@ -5,7 +5,7 @@
 Jupiter の初期インストール用と実行時用の秘密情報を、平文を Git、
 ログ、Nix ストアに残さず作成・更新する。リポジトリ内の暗号文の作成・更新には
 `nix run .#jupiter-secrets` を使い、SOPS ファイルをエディターで直接編集しない。
-Slate のトンネル接続情報も同じ更新手順で扱う。接続先の準備と適用は [MCP トンネル手順](jupiter-mcp-runbook.md) を参照する。
+Slate と xsh に接続する OpenAI トンネルの ID とキーも同じ手順で更新する。接続先の準備と適用は [MCP トンネル手順](jupiter-mcp-runbook.md) を参照する。
 
 秘密の分離方針は
 [SOPS と 2 種類の age 鍵で Jupiter の秘密を配送する](ADR/20260826-005117-use-sops-age-for-jupiter-secret-provisioning.md)
@@ -24,7 +24,7 @@ Slate のトンネル接続情報も同じ更新手順で扱う。接続先の�
 - `secrets/jupiter/bootstrap.yaml`
   - LUKS、ログイン、SSH、GPG、Jupiter 用 age 秘密鍵
 - `secrets/jupiter/runtime.yaml`
-  - SMB 資格情報、Tailscale OAuth クライアントシークレット、登録済みの場合は Slate MCP の API キーと接続設定
+  - SMB 資格情報、Tailscale OAuth クライアントシークレット、登録済みの OpenAI MCP トンネルの API キーと接続設定
 
 管理用 age 鍵はパスワードマネージャーにもバックアップする。
 ローカルファイルとバックアップの両方を失うと、`secrets/jupiter/bootstrap.yaml` を復旧できない。
@@ -90,12 +90,15 @@ nix run .#jupiter-secrets
 3. SMB パスワード
 4. Tailscale OAuth クライアントシークレット
 5. Slate のトンネル ID（入力した場合は Main URL、API キーと確認入力へ進む）
-6. Slate の追加トンネル ID（入力した場合は別の API キーと確認入力へ進む。接続先は既存分と共通）
+6. Slate の追加トンネル ID（`work` 用。入力した場合は別の API キーと確認入力へ進む）
 
 空 Enter は既存値を維持する。値を入力した項目だけ確認入力へ進み、
 対応する暗号文だけを更新する。SSH、GPG、Jupiter 用 age 鍵は更新しない。
 トンネル ID の空 Enter は ID とキーを維持し、未登録なら登録をスキップする。
-既存分の Main URL を変更すると、追加分の接続先にも反映する。
+既存分の Main URL を変更すると、登録済みの追加分の暗号化設定にも同じ URL を保存する。
+両トンネルとも実行時には `mcp-gateway.service` の `http://127.0.0.1:18190/mcp` に接続する。
+追加分のサービス名は `openai-mcp-tunnel-work.service` で、SOPS の項目名は
+`openai-mcp-secondary-api-key` と `openai-mcp-secondary-config` を使う。
 すべて空 Enter の場合は暗号文を変更しない。
 空 Enter は削除ではない。暗号文内の必須値を空文字にするか項目ごと削除すると、
 不正な形式として停止する。

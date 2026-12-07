@@ -144,7 +144,68 @@
         # 版とハッシュの組を、マージ前にここで取得・照合する。固定出力の取得結果は
         # system に依存しないので、arm64 向けの oracle-cloud-agent もここで照合できる。
         tunnel-client-package = self'.packages.tunnel-client;
+        agentgateway-package = self'.packages.agentgateway;
         oracle-cloud-agent-package = pkgs.callPackage ../pkgs/oracle-cloud-agent { };
+
+        mcp-gateway-contract =
+          let
+            inherit (pkgs) lib;
+            services = self.nixosConfigurations.jupiter.config.systemd.services;
+            gateway = services.mcp-gateway;
+            sc = gateway.serviceConfig;
+            slate = services.slate.environment;
+            tunnelNames = lib.filter (lib.hasPrefix "openai-mcp-tunnel-") (builtins.attrNames services);
+            encryptedRuntime = "\n" + builtins.readFile ../secrets/jupiter/runtime.yaml;
+            hasSecret = key: lib.hasInfix "\n${key}:" encryptedRuntime;
+            expectedTunnelNames =
+              lib.optional (
+                hasSecret "openai-mcp-api-key" && hasSecret "openai-mcp-slate-config"
+              ) "openai-mcp-tunnel-slate"
+              ++ lib.optional (
+                hasSecret "openai-mcp-secondary-api-key" && hasSecret "openai-mcp-secondary-config"
+              ) "openai-mcp-tunnel-work";
+            tunnelFlags = [
+              "--mcp.server-url=url=http://127.0.0.1:18190/mcp,channel=main"
+              "--mcp.oauth-discovery=disabled"
+            ];
+            checkTunnel =
+              name:
+              let
+                tunnel = services.${name};
+                hasFlags = command: lib.all (flag: builtins.elem flag (lib.splitString " " command)) tunnelFlags;
+              in
+              lib.assertMsg (
+                builtins.elem "mcp-gateway.service" tunnel.after
+                && builtins.elem "mcp-gateway.service" tunnel.wants
+                && !(builtins.elem "mcp-gateway.service" (tunnel.requires or [ ]))
+                && hasFlags tunnel.serviceConfig.ExecStartPre
+                && hasFlags tunnel.serviceConfig.ExecStart
+              ) "OpenAI tunnel ${name} must check and run against the local MCP gateway";
+          in
+          assert lib.assertMsg (
+            sc.DynamicUser && sc.IPAddressDeny == "any" && sc.IPAddressAllow == "localhost"
+          ) "The MCP gateway must run as a dynamic user with only loopback access";
+          assert lib.sort builtins.lessThan tunnelNames == lib.sort builtins.lessThan expectedTunnelNames;
+          assert !(builtins.elem "openai-mcp-tunnel-secondary" tunnelNames);
+          assert lib.all checkTunnel tunnelNames;
+          assert lib.hasInfix "--service=svc:xsh --https=443 http://127.0.0.1:8180"
+            services.xsh-serve.serviceConfig.ExecStart;
+          assert lib.hasInfix "--service=svc:slate --https=443 http://127.0.0.1:${slate.PORT}"
+            services.slate-serve.script;
+          pkgs.runCommand "mcp-gateway-contract" { gatewayConfig = gateway.environment.MCP_GATEWAY_CONFIG; }
+            ''
+              ${lib.getExe self'.packages.agentgateway} --validate-only -f "$gatewayConfig"
+              ${lib.getExe pkgs.jq} -e --arg host ${lib.escapeShellArg (lib.removePrefix "https://" slate.SLATE_ALLOWED_ORIGIN)} --argjson slatePort ${slate.PORT} '
+                .config.adminAddr == "off" and .config.statsAddr == "off" and
+                .config.readinessAddr == "127.0.0.1:18191" and
+                .gateways.default.bindAddress == "127.0.0.1" and .gateways.default.port == 18190 and
+                .mcp.gateways == ["default"] and .mcp.prefixMode == "always" and .mcp.failureMode == "failOpen" and
+                any(.mcp.targets[]; .name == "slate" and .policies.requestHeaderModifier.set.Host == $host and
+                  .mcp == {host:"127.0.0.1", port:$slatePort, path:"/mcp"}) and
+                any(.mcp.targets[]; .name == "xsh" and .mcp == {host:"127.0.0.1", port:8180, path:"/mcp"})
+              ' "$gatewayConfig" > /dev/null
+              touch "$out"
+            '';
 
         readest-initialization-contract = pkgs.runCommand "readest-initialization-contract" { } ''
           ${pkgs.python3.interpreter} ${../scripts/readest-init.test.py} ${../scripts/readest-init.py}
