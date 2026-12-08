@@ -19,6 +19,8 @@ in
           gh
           gnugrep
           gnupg
+          # pkgs/agy-safety-hook のテスト (go test -race は devShell の C コンパイラーを使う)
+          go
           jq
           nixd
           nixfmt

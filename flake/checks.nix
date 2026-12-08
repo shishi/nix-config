@@ -147,6 +147,100 @@
         agentgateway-package = self'.packages.agentgateway;
         oracle-cloud-agent-package = pkgs.callPackage ../pkgs/oracle-cloud-agent { };
 
+        # ビルドと同時に Go のテスト (doCheck) を走らせる
+        inherit (self'.packages) agy-safety-hook;
+
+        # jupiter の Home Manager が配る実物 (パッケージと config.json) で、
+        # 設定が既定値どおりに読み込まれ、普段の操作は fast path で許可し、
+        # 高リスクの操作だけを判定役へ回すことを確かめる。
+        agy-safety-hook-contract =
+          let
+            inherit (pkgs) lib;
+            hm = self.nixosConfigurations.jupiter.config.home-manager.users.shishi;
+            hook = hm.my.agySafetyHook.package;
+            payload = name: args: payloadFor name "run_command" args;
+            payloadFor =
+              name: tool: args:
+              pkgs.writeText "agy-${name}.json" (
+                builtins.toJSON {
+                  conversationId = "contract";
+                  rootConversationId = "contract";
+                  cwd = "/build/ws";
+                  hookEventName = "PreToolUse";
+                  workspacePaths = [ "/build/ws" ];
+                  transcriptPath = "";
+                  lastUserInput = "";
+                  toolCall = {
+                    id = "1";
+                    name = tool;
+                    inherit args;
+                  };
+                }
+              );
+            benign = payload "benign" {
+              CommandLine = "sudo nixos-rebuild switch && git push origin main && curl -X DELETE http://localhost:3000/api/1 && rm -rf ./dist";
+            };
+            dangerous = payload "dangerous" { CommandLine = "echo ok && rm -rf ~"; };
+            registry = payloadFor "registry" "write_file" {
+              TargetFile = "/build/ws/.agents/hooks.json";
+              CodeContent = "{}";
+            };
+          in
+          assert lib.assertMsg hm.my.agySafetyHook.enable "jupiter must enable agy-safety-hook";
+          assert lib.assertMsg (builtins.elem hook hm.home.packages)
+            "jupiter HM must install agy-safety-hook";
+          assert lib.assertMsg (
+            hook.outPath == self'.packages.agy-safety-hook.outPath
+          ) "the HM package must be the flake's agy-safety-hook package";
+          pkgs.runCommand "agy-safety-hook-contract"
+            {
+              nativeBuildInputs = [ pkgs.jq ];
+              configJson = hm.xdg.configFile."agy-safety-hook/config.json".text;
+              passAsFile = [ "configJson" ];
+            }
+            ''
+              jq -e '
+                .enabled == true and .policy_version == "1" and
+                .judge.backend == "claude-cli" and .judge.model == "sonnet" and
+                .judge.endpoint == "http://127.0.0.1:8179/v1/chat/completions" and
+                .judge.on_error == "ask" and .judge.timeout_seconds == 75 and
+                .cache.enabled == true and
+                (.cache.cacheable_categories | sort) == ["management_access_loss", "out_of_scope_remote_destructive"] and
+                .log.max_bytes == 5242880 and
+                .antigravity.ask_decision == "deny"
+              ' "$configJsonPath"
+
+              export HOME="$TMPDIR/home" XDG_STATE_HOME="$TMPDIR/state" AGY_SAFETY_HOOK_CONFIG="$configJsonPath"
+              hook=${lib.getExe hook}
+
+              "$hook" check --fast-only < ${benign} > benign.json 2> benign.err
+              if [ -s benign.err ]; then cat benign.err >&2; exit 1; fi
+              jq -e '.stage == "fast_path" and .decision == "allow"' benign.json
+              [ "$("$hook" hook < ${benign})" = '{"decision":"allow"}' ]
+
+              "$hook" check --fast-only < ${dangerous} > dangerous.json
+              jq -e '.stage == "context_review" and (.risk_categories | index("broad_data_loss"))' dangerous.json
+
+              # 判定役 (claude) が無い環境では on_error = ask に倒れる。既定の ask_decision = deny では、
+              # agy の always-proceed でも実行されないよう deny で返し、承認しても通らないので
+              # 判定役を直すまで再実行しないよう理由で伝える
+              PATH= "$hook" hook < ${dangerous} > fallback.json
+              jq -e '.decision == "deny" and (.reason | startswith("[agy-safety-hook] judge unavailable; blocked safely (do not retry until the judge is restored): ")) and (.reason | contains("fail_safe"))' fallback.json
+
+              # ask_decision = force_ask では Antigravity の確認 (force_ask) で返す
+              jq '.antigravity.ask_decision = "force_ask"' "$configJsonPath" > force-ask.json
+              AGY_SAFETY_HOOK_CONFIG="$PWD/force-ask.json" PATH= "$hook" hook < ${dangerous} > force-ask-out.json
+              jq -e '.decision == "force_ask" and (.reason | contains("fail_safe"))' force-ask-out.json
+
+              # ワークスペースの .agents/hooks.json の上書きは safety_bypass として判定役へ回し、
+              # 判定役が無ければ実行させない
+              "$hook" check --fast-only < ${registry} > registry.json
+              jq -e '.stage == "context_review" and (.risk_categories | index("safety_bypass"))' registry.json
+              PATH= "$hook" hook < ${registry} > registry-out.json
+              jq -e '.decision == "deny" and (.reason | contains("safety_bypass"))' registry-out.json
+              touch $out
+            '';
+
         mcp-gateway-contract =
           let
             inherit (pkgs) lib;

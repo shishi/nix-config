@@ -762,10 +762,20 @@ in
         ../../home
         ../../home/optional/skk
         ../../home/optional/gui
+        ../../home/optional/agy-safety-hook.nix
         ./heeler-host-helper.nix
       ];
       my.desktopSession = desktop;
       my.skk.enable = true;
+      # Antigravity の PreToolUse で高リスクの操作だけを判定役へ回す。
+      # 判定役は既存の permission-judge と同じ claude -p (sonnet)。
+      # openai-http へ切り替えるときは openwhispr の llama-server (127.0.0.1:8179) を使う。
+      my.agySafetyHook = {
+        enable = true;
+        judgeBackend = "claude-cli";
+        judgeModel = "sonnet";
+        localEndpoint = "http://127.0.0.1:8179/v1/chat/completions";
+      };
     };
   };
 

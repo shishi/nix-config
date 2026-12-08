@@ -8,6 +8,7 @@
         heeler-host-helper = pkgs.callPackage ../pkgs/heeler-host-helper { src = inputs.heeler; };
         tunnel-client = pkgs.callPackage ../pkgs/tunnel-client { };
         agentgateway = pkgs.callPackage ../pkgs/agentgateway { };
+        agy-safety-hook = pkgs.callPackage ../pkgs/agy-safety-hook { };
       };
     };
 }
