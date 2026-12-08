@@ -62,7 +62,6 @@
         "directory-only-working-tree-watch"
         "node-repl-reaper"
         "project-group-last-updated-sort"
-        "tray-usage"
       ];
     };
 

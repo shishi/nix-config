@@ -246,7 +246,6 @@
               "directory-only-working-tree-watch"
               "node-repl-reaper"
               "project-group-last-updated-sort"
-              "tray-usage"
             ];
             expectedPackageLinuxFeatures = [
               "automation-extensions"
@@ -254,7 +253,6 @@
               "directory-only-working-tree-watch"
               "node-repl-reaper"
               "project-group-last-updated-sort"
-              "tray-usage"
             ];
             toolkitAccessibility =
               hm.dconf.settings."org/gnome/desktop/interface"."toolkit-accessibility" or false;
