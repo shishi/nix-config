@@ -5,6 +5,7 @@
     bat
     bind.dnsutils
     bottom
+    bubblewrap
     bun
     curl
     # deno
