@@ -53,7 +53,7 @@ Antigravity CLI (`agy`) の `PreToolUse` で、`agy-safety-hook` が操作を判
    }
    ```
 
-   - `toolPermission: "always-proceed"`: 普段の操作で Antigravity が毎回確認を出さず、可否をこのフックの判定に任せます。`sudo` などを拒否する Antigravity 側の規則は残します。
+   - `toolPermission: "always-proceed"`: 普段の操作で Antigravity が毎回確認を出さず、可否をこのフックの判定に任せます。以前は `permissions.deny` に `command(sudo)` と `command(regex:(?i)^sudo(\.exe)?(\s+.*)?$)` の 2 件を置いていました。通常の `sudo` 管理操作は通し、危険な `sudo` だけをフックで判定するため、今はこの 2 件を外しています。静的な拒否へ戻す場合は、この 2 件を dotfiles の `antigravity/settings.json` へ戻します。
    - `enableTerminalSandbox: false`: 端末のサンドボックスを切り、`nix`・`sudo`・`git` などの普段の操作をサンドボックスに止められずに実行します。高リスクの操作はこのフックが判定役へ回します。
 
 3. Antigravity の `hooks.json` (dotfiles の `antigravity/hooks.json`) にフックを登録します。登録も dotfiles 側の変更です。
