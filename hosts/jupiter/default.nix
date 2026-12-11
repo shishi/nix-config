@@ -278,10 +278,14 @@ in
   };
   boot.loader.efi.canTouchEfiVariables = true;
 
-  # Minisforum V3 の eDP パネルでは amdgpu の EDID 由来 custom brightness
-  # curve が高輝度域を実際より暗くする。曲線を無効化して、パネルの
-  # バックライト値を線形に扱う。
-  boot.kernelParams = [ "amdgpu.dcdebugmask=0x40000" ];
+  boot.kernelParams = [
+    # Minisforum V3 の eDP パネルでは amdgpu の EDID 由来 custom brightness
+    # curve が高輝度域を実際より暗くする。曲線を無効化して、パネルの
+    # バックライト値を線形に扱う。
+    "amdgpu.dcdebugmask=0x40000"
+    # TTM の共有メモリー上限は 4 KiB ページ単位で指定する (24 GiB)。
+    "ttm.pages_limit=6291456"
+  ];
 
   # Wi-Fi と USB Ethernet の併用時に、別インターフェースの IPv4 アドレスで
   # ARP 応答・通知して経路が揺れる ARP flux を防ぐ。
