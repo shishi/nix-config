@@ -62,7 +62,7 @@ ASCII だけの値ではバイト数と文字数が一致する。暗号文だ�
 nix run .#jupiter-secrets
 ```
 
-LUKS、ログイン、SMB のパスワードと Tailscale OAuth クライアントシークレットを
+LUKS、ログイン、2 種類の SMB パスワードと Tailscale OAuth クライアントシークレットを
 それぞれ 2 回入力する。アプリは管理用と Jupiter 用の age 鍵を生成し、
 tmpfs 上で暗号化する。入力値と秘密鍵は表示しない。
 
@@ -87,10 +87,11 @@ nix run .#jupiter-secrets
 
 1. LUKS パスフレーズ
 2. ログインパスワード
-3. SMB パスワード
-4. Tailscale OAuth クライアントシークレット
-5. Slate のトンネル ID（入力した場合は Main URL、API キーと確認入力へ進む）
-6. Slate の追加トンネル ID（`work` 用。入力した場合は別の API キーと確認入力へ進む）
+3. SMB パスワード（mars 接続用）
+4. SMB パスワード（Jupiter 公開用）
+5. Tailscale OAuth クライアントシークレット
+6. Slate のトンネル ID（入力した場合は Main URL、API キーと確認入力へ進む）
+7. Slate の追加トンネル ID（`work` 用。入力した場合は別の API キーと確認入力へ進む）
 
 空 Enter は既存値を維持する。値を入力した項目だけ確認入力へ進み、
 対応する暗号文だけを更新する。SSH、GPG、Jupiter 用 age 鍵は更新しない。
@@ -221,7 +222,12 @@ sudo cryptsetup luksHeaderBackup --header-backup-file <secure-backup-path>/jupit
 
 ## 6. SMB パスワードの変更
 
-「既存値の更新」を実行し、SMB パスワードだけ新しい値を入力する。
+SMB パスワードには 2 種類ある。mars 接続用は Jupiter が NAS へ接続するために使い、
+Jupiter 公開用は Jupiter の SMB サーバーへ接続するときに使う。値は分ける。
+
+### mars 接続用の変更
+
+「既存値の更新」を実行し、SMB パスワード（mars 接続用）だけ新しい値を入力する。
 ほかの項目は空 Enter で維持する。変更した `secrets/jupiter/runtime.yaml` をコミットしてプッシュし、
 Jupiter 側でチェックアウトを更新して `nh os switch` を実行する。
 
@@ -241,6 +247,29 @@ sudo stat -c '%a %U:%G %n' /run/secrets/smb-mars-shishi
 
 期待値は `400 root:root` である。実 NAS 接続とパスワード変更後の再接続は
 自動テストでは確認しない。
+
+### Jupiter 公開用の変更
+
+「既存値の更新」を実行し、SMB パスワード（Jupiter 公開用）だけ新しい値を入力する。
+ほかの項目は空 Enter で維持する。未登録の場合は空 Enter にできないため、必ず入力する。
+変更した `secrets/jupiter/runtime.yaml` をコミットしてプッシュし、Jupiter 側で
+チェックアウトを更新して `nh os switch` を実行する。
+
+パスワード DB は `/var/lib/samba/private/passdb.tdb` にある。switch 時の
+secret 更新で `samba-jupiter-password.service` は再実行されるが、確実を期すため
+switch の後に手動でもう 1 回実行する。
+
+```bash
+sudo systemctl restart samba-jupiter-password.service
+sudo stat -c '%a %U:%G %n' /run/secrets/smb-jupiter-shishi
+systemctl is-active samba-smbd.service
+```
+
+期待値は `stat` が `400 root:root`、`is-active` が `active` である。
+接続は LAN からは `\\jupiter.local\shishi`、Tailscale からは
+`\\<ホスト名>.<テールネット名>.ts.net\shishi` で確認する。ユーザー名は `shishi` で、
+パスワードは Jupiter 公開用を使う。旧パスワードで接続中のクライアントは再接続が必要である。
+実クライアントからの接続は自動テストでは確認しない。
 
 ## 7. 失敗時の復旧
 

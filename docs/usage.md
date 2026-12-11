@@ -54,8 +54,9 @@ git commit secrets/jupiter/.sops.yaml secrets/jupiter/bootstrap.yaml secrets/jup
 
 1. LUKS パスフレーズ
 2. ログインパスワード
-3. SMB パスワード
-4. Tailscale OAuth クライアントシークレット
+3. SMB パスワード（mars 接続用）
+4. SMB パスワード（Jupiter 公開用）
+5. Tailscale OAuth クライアントシークレット
 
 初回作成、パスワード変更、鍵の復旧は
 [秘密情報の手順書](jupiter-secrets-runbook.md)を使う。

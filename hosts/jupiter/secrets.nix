@@ -20,6 +20,14 @@
         group = "root";
         mode = "0400";
       };
+      # Jupiter が SMB サーバーとして受ける側の資格情報（samba.nix）。
+      # mars 接続用とは別物であり、値の形式は同じ username=/password= 形式に揃える。
+      "smb-jupiter-shishi" = {
+        owner = "root";
+        group = "root";
+        mode = "0400";
+        restartUnits = [ "samba-jupiter-password.service" ];
+      };
       "tailscale-oauth-secret" = {
         owner = "root";
         group = "root";

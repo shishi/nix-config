@@ -394,10 +394,24 @@
 
         # 実行時の SMB 資格情報は sops-nix が /run/secrets へ復号し、
         # NAS は boot を妨げない systemd automount として接続する。
+        # Jupiter は SMB サーバーとして /home/shishi を公開し（samba.nix）、
+        # 受信側のパスワードは smb-jupiter-shishi secret から smbpasswd で投入する。
         jupiter-smb-secrets-contract =
           let
             cfg = self.nixosConfigurations.jupiter.config;
             secret = cfg.sops.secrets."smb-mars-shishi";
+            serverSecret = cfg.sops.secrets."smb-jupiter-shishi";
+            samba = cfg.services.samba;
+            sambaGlobal = samba.settings.global or { };
+            sambaShare = samba.settings.shishi or { };
+            passwordService = cfg.systemd.services."samba-jupiter-password" or { };
+            smbdService = cfg.systemd.services."samba-smbd" or { };
+            passwordExecStart = passwordService.serviceConfig.ExecStart or "";
+            smbFirewallPresent = iface:
+              if builtins.elem 445 (cfg.networking.firewall.interfaces.${iface}.allowedTCPPorts or [ ]) then
+                "present"
+              else
+                "missing";
             mount = cfg.fileSystems."/mnt/mars/shishi";
             dockerMount = cfg.fileSystems."/mnt/mars/docker";
             gpgImport = cfg.systemd.services."import-shishi-gpg-secret" or { };
@@ -428,6 +442,58 @@
             check secret.owner "${secret.owner}" "root"
             check secret.group "${secret.group}" "root"
             check secret.mode "${secret.mode}" "0400"
+            check serverSecret.owner "${serverSecret.owner}" "root"
+            check serverSecret.group "${serverSecret.group}" "root"
+            check serverSecret.mode "${serverSecret.mode}" "0400"
+            check serverSecret.restartUnits "${
+              if builtins.elem "samba-jupiter-password.service" serverSecret.restartUnits then
+                "present"
+              else
+                "missing"
+            }" "present"
+            check samba.enable "${if samba.enable then "true" else "false"}" "true"
+            check samba.openFirewall "${if samba.openFirewall then "true" else "false"}" "false"
+            check samba.nmbd.enable "${if samba.nmbd.enable then "true" else "false"}" "false"
+            check samba.winbindd.enable "${if samba.winbindd.enable then "true" else "false"}" "false"
+            check sambaGlobal.serverMinProtocol "${sambaGlobal."server min protocol" or ""}" "SMB2_10"
+            check sambaGlobal.mapToGuest "${sambaGlobal."map to guest" or ""}" "Never"
+            check sambaShare.path "${sambaShare.path or ""}" "/home/shishi"
+            check sambaShare.readOnly "${sambaShare."read only" or ""}" "no"
+            check sambaShare.guestOk "${sambaShare."guest ok" or ""}" "no"
+            check sambaShare.validUsers "${pkgs.lib.toString (sambaShare."valid users" or [ ])}" "shishi"
+            check sambaShare.forceUser "${sambaShare."force user" or ""}" "shishi"
+            check firewall.tailscale0.445 "${smbFirewallPresent "tailscale0"}" "present"
+            check firewall.enp198s0f4u1.445 "${smbFirewallPresent "enp198s0f4u1"}" "present"
+            check firewall.wlp2s0.445 "${smbFirewallPresent "wlp2s0"}" "present"
+            check firewall.all.445 "${
+              if builtins.elem 445 cfg.networking.firewall.allowedTCPPorts then "present" else "missing"
+            }" "missing"
+            check passwordService.wantedBy "${
+              if builtins.elem "multi-user.target" (passwordService.wantedBy or [ ]) then
+                "present"
+              else
+                "missing"
+            }" "present"
+            check passwordService.before "${
+              if builtins.elem "samba-smbd.service" (passwordService.before or [ ]) then
+                "present"
+              else
+                "missing"
+            }" "present"
+            check smbdService.wants "${
+              if builtins.elem "samba-jupiter-password.service" (smbdService.wants or [ ]) then
+                "present"
+              else
+                "missing"
+            }" "present"
+            if ! ${pkgs.gnugrep}/bin/grep -Fq 'smbpasswd' '${passwordExecStart}'; then
+              echo "passwordService.ExecStart does not run smbpasswd"
+              ok=0
+            fi
+            if ! ${pkgs.gnugrep}/bin/grep -Fq '/run/secrets/smb-jupiter-shishi' '${passwordExecStart}'; then
+              echo "passwordService.ExecStart does not read the smb-jupiter-shishi secret"
+              ok=0
+            fi
             check mount.device "${mount.device}" "//mars/shishi"
             check mount.fsType "${mount.fsType}" "cifs"
             check dockerMount.device "${dockerMount.device}" "//mars/docker"
@@ -722,7 +788,7 @@
             '["gpg-secret-key","jupiter-age-key","login-password","luks-passphrase","ssh-private-key"]' \
             "$management_recipient"
           check_secret_file runtime "$runtime_file" \
-            '["smb-mars-shishi","tailscale-oauth-secret"]' "$runtime_recipient"
+            '["smb-jupiter-shishi","smb-mars-shishi","tailscale-oauth-secret"]' "$runtime_recipient"
 
           # dns-osaka-1 の暗号文も同じ境界で検査する。管理鍵は jupiter と共通
           # (docs/dns-osaka-1-runbook.md 手順 5)なので、bootstrap の宛先は

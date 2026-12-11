@@ -226,6 +226,7 @@ in
     ./disko.nix
     ./hardware-configuration.nix
     ./secrets.nix
+    ./samba.nix
     ./mcp.nix
     ./slate.nix
     ./readest.nix

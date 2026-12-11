@@ -169,9 +169,11 @@ write_plaintext_json() {
 
   jq -n \
     --rawfile smb_password "$tmpdir/smb-password" \
+    --rawfile smb_jupiter_password "$tmpdir/smb-jupiter-password" \
     --rawfile tailscale_oauth_secret "$tmpdir/tailscale-oauth-secret" \
     '{
       "smb-mars-shishi": ("username=shishi\npassword=" + $smb_password),
+      "smb-jupiter-shishi": ("username=shishi\npassword=" + $smb_jupiter_password),
       "tailscale-oauth-secret": $tailscale_oauth_secret
     }' >"$tmpdir/runtime.json"
 }
@@ -231,10 +233,14 @@ update_existing_secrets() {
     ((has("openai-mcp-secondary-api-key") | not) and (has("openai-mcp-secondary-config") | not) or
      (."openai-mcp-secondary-api-key" | type == "string" and length > 0) and
      (."openai-mcp-secondary-config" | type == "string" and length > 0)) and
-    (((del(."openai-mcp-api-key", ."openai-mcp-slate-config", ."openai-mcp-secondary-api-key", ."openai-mcp-secondary-config") | keys) == ["smb-mars-shishi"]) or
-     ((del(."openai-mcp-api-key", ."openai-mcp-slate-config", ."openai-mcp-secondary-api-key", ."openai-mcp-secondary-config") | keys) == ["smb-mars-shishi", "tailscale-oauth-secret"])) and
+    ((del(."openai-mcp-api-key", ."openai-mcp-slate-config", ."openai-mcp-secondary-api-key", ."openai-mcp-secondary-config") | keys) as $keys |
+     (["smb-mars-shishi"] - $keys | length == 0) and
+     ($keys - ["smb-jupiter-shishi", "smb-mars-shishi", "tailscale-oauth-secret"] | length == 0)) and
     (."smb-mars-shishi" | type == "string" and startswith("username=shishi\npassword=") and
       length > ("username=shishi\npassword=" | length)) and
+    ((has("smb-jupiter-shishi") | not) or
+     (."smb-jupiter-shishi" | type == "string" and startswith("username=shishi\npassword=") and
+       length > ("username=shishi\npassword=" | length))) and
     ((has("tailscale-oauth-secret") | not) or
      (."tailscale-oauth-secret" | type == "string" and startswith("tskey-client-") and
        length > ("tskey-client-" | length)))
@@ -251,9 +257,15 @@ update_existing_secrets() {
     bootstrap_changed=1
   fi
   if read_optional_confirmed_secret \
-    'SMB パスワード' "$tmpdir/runtime-current.json" 'smb-mars-shishi' "$tmpdir/smb-password"; then
+    'SMB パスワード（mars 接続用）' "$tmpdir/runtime-current.json" 'smb-mars-shishi' "$tmpdir/smb-password"; then
     printf 'username=shishi\npassword=' >"$tmpdir/smb-credential"
     cat "$tmpdir/smb-password" >>"$tmpdir/smb-credential"
+    runtime_changed=1
+  fi
+  if read_optional_confirmed_secret \
+    'SMB パスワード（Jupiter 公開用）' "$tmpdir/runtime-current.json" 'smb-jupiter-shishi' "$tmpdir/smb-jupiter-password"; then
+    printf 'username=shishi\npassword=' >"$tmpdir/smb-jupiter-credential"
+    cat "$tmpdir/smb-jupiter-password" >>"$tmpdir/smb-jupiter-credential"
     runtime_changed=1
   fi
   if read_optional_confirmed_secret \
@@ -347,6 +359,11 @@ update_existing_secrets() {
         SOPS_AGE_KEY_FILE="$jupiter_age_key" \
         sops set --value-stdin "$runtime_tmp" '["smb-mars-shishi"]'
     fi
+    if [ -f "$tmpdir/smb-jupiter-credential" ]; then
+      jq -Rs . <"$tmpdir/smb-jupiter-credential" | \
+        SOPS_AGE_KEY_FILE="$jupiter_age_key" \
+        sops set --value-stdin "$runtime_tmp" '["smb-jupiter-shishi"]'
+    fi
     if [ -f "$tmpdir/tailscale-oauth-secret" ]; then
       jq -Rs . <"$tmpdir/tailscale-oauth-secret" | \
         SOPS_AGE_KEY_FILE="$jupiter_age_key" \
@@ -387,8 +404,10 @@ update_existing_secrets() {
     ((has("openai-mcp-secondary-api-key") | not) and (has("openai-mcp-secondary-config") | not) or
      (."openai-mcp-secondary-api-key" | type == "string" and length > 0) and
      (."openai-mcp-secondary-config" | type == "string" and length > 0)) and
-      ((del(."openai-mcp-api-key", ."openai-mcp-slate-config", ."openai-mcp-secondary-api-key", ."openai-mcp-secondary-config") | keys) == ["smb-mars-shishi", "tailscale-oauth-secret"]) and
+      ((del(."openai-mcp-api-key", ."openai-mcp-slate-config", ."openai-mcp-secondary-api-key", ."openai-mcp-secondary-config") | keys) == ["smb-jupiter-shishi", "smb-mars-shishi", "tailscale-oauth-secret"]) and
       (."smb-mars-shishi" | type == "string" and startswith("username=shishi\npassword=") and
+        length > ("username=shishi\npassword=" | length)) and
+      (."smb-jupiter-shishi" | type == "string" and startswith("username=shishi\npassword=") and
         length > ("username=shishi\npassword=" | length)) and
       (."tailscale-oauth-secret" | type == "string" and startswith("tskey-client-") and
         length > ("tskey-client-" | length))
@@ -513,7 +532,8 @@ read_confirmed_secret 'LUKS パスフレーズ' "$tmpdir/luks-passphrase"
 validate_primary_credential_file 'LUKS パスフレーズ' "$tmpdir/luks-passphrase"
 read_confirmed_secret 'ログインパスワード' "$tmpdir/login-password"
 validate_primary_credential_file 'ログインパスワード' "$tmpdir/login-password"
-read_confirmed_secret 'SMB パスワード' "$tmpdir/smb-password"
+read_confirmed_secret 'SMB パスワード（mars 接続用）' "$tmpdir/smb-password"
+read_confirmed_secret 'SMB パスワード（Jupiter 公開用）' "$tmpdir/smb-jupiter-password"
 read_confirmed_secret 'Tailscale OAuth client secret' "$tmpdir/tailscale-oauth-secret"
 validate_tailscale_oauth_client_secret "$tmpdir/tailscale-oauth-secret"
 write_plaintext_json

@@ -235,10 +235,13 @@ validate_runtime_secret() {
       ((has("openai-mcp-secondary-api-key") | not) and (has("openai-mcp-secondary-config") | not) or
        (."openai-mcp-secondary-api-key" | type == "string" and length > 0) and
        (."openai-mcp-secondary-config" | type == "string" and length > 0)) and
-      ((del(."openai-mcp-api-key", ."openai-mcp-slate-config", ."openai-mcp-secondary-api-key", ."openai-mcp-secondary-config") | keys) == ["smb-mars-shishi", "tailscale-oauth-secret"]) and
+      ((del(."openai-mcp-api-key", ."openai-mcp-slate-config", ."openai-mcp-secondary-api-key", ."openai-mcp-secondary-config") | keys) == ["smb-jupiter-shishi", "smb-mars-shishi", "tailscale-oauth-secret"]) and
       (."smb-mars-shishi" | type == "string") and
       (."smb-mars-shishi" | startswith("username=shishi\npassword=")) and
       (."smb-mars-shishi" | length > ("username=shishi\npassword=" | length)) and
+      (."smb-jupiter-shishi" | type == "string") and
+      (."smb-jupiter-shishi" | startswith("username=shishi\npassword=")) and
+      (."smb-jupiter-shishi" | length > ("username=shishi\npassword=" | length)) and
       (."tailscale-oauth-secret" | type == "string") and
       (."tailscale-oauth-secret" | startswith("tskey-client-")) and
       (."tailscale-oauth-secret" | length > ("tskey-client-" | length))

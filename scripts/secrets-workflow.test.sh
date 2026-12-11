@@ -100,6 +100,8 @@ login-test-value
 login-test-value
 smb-test-value
 smb-test-value
+smb-jupiter-test-value
+smb-jupiter-test-value
 tskey-client-test-value
 tskey-client-test-value
 EOF
@@ -121,6 +123,8 @@ login-test-value
 login-test-value
 smb-test-value
 smb-test-value
+smb-jupiter-test-value
+smb-jupiter-test-value
 $oauth_secret
 $oauth_secret
 EOF
@@ -153,6 +157,8 @@ login-test-value
 login-test-value
 smb-test-value
 smb-test-value
+smb-jupiter-test-value
+smb-jupiter-test-value
 tskey-client-test-value
 tskey-client-test-value
 EOF
@@ -191,6 +197,8 @@ login-test-value
 login-test-value
 smb-test-value
 smb-test-value
+smb-jupiter-test-value
+smb-jupiter-test-value
 tskey-client-test-value
 tskey-client-test-value
 EOF
@@ -352,9 +360,9 @@ test_successful_initialization_encrypts_expected_boundaries() {
   rg -F "path_regex: '(^|/)runtime\\.yaml\$'" "$repo/secrets/jupiter/.sops.yaml" >/dev/null || fail "runtime creation rule is missing"
   ! rg -F 'AGE-SECRET-KEY-' "$repo/secrets/jupiter/.sops.yaml" || fail "SOPS config contains a private age key"
   test "$(stat -c %a "$test_home/.config/sops/age/keys.txt")" = 600 || fail "management age key mode is not 600"
-  ! rg -F -e 'luks-test-value' -e 'login-test-value' -e 'smb-test-value' -e 'tskey-client-test-value' \
+  ! rg -F -e 'luks-test-value' -e 'login-test-value' -e 'smb-test-value' -e 'smb-jupiter-test-value' -e 'tskey-client-test-value' \
     "$repo/secrets/jupiter/.sops.yaml" "$repo/secrets" || fail "ciphertext contains a fixture secret"
-  ! rg -F -e 'luks-test-value' -e 'login-test-value' -e 'smb-test-value' -e 'tskey-client-test-value' \
+  ! rg -F -e 'luks-test-value' -e 'login-test-value' -e 'smb-test-value' -e 'smb-jupiter-test-value' -e 'tskey-client-test-value' \
     "$work/stdout" "$work/stderr" || fail "logs contain a fixture secret"
 
   SOPS_AGE_KEY_FILE="$test_home/.config/sops/age/keys.txt" \
@@ -373,6 +381,7 @@ test_successful_initialization_encrypts_expected_boundaries() {
   SOPS_AGE_KEY_FILE="$work/jupiter-age-key.txt" \
     sops --decrypt --output-type json "$repo/secrets/jupiter/runtime.yaml" >"$work/runtime.json"
   jq -e '. == {
+    "smb-jupiter-shishi": "username=shishi\npassword=smb-jupiter-test-value",
     "smb-mars-shishi": "username=shishi\npassword=smb-test-value",
     "tailscale-oauth-secret": "tskey-client-test-value"
   }' \
@@ -655,7 +664,7 @@ assert_args_order() {
 }
 
 assert_wrapper_logs_redacted() {
-  ! rg -F -e 'luks-test-value' -e 'login-test-value' -e 'smb-test-value' -e 'tskey-client-test-value' \
+  ! rg -F -e 'luks-test-value' -e 'login-test-value' -e 'smb-test-value' -e 'smb-jupiter-test-value' -e 'tskey-client-test-value' \
     "$work/wrapper.stdout" "$work/wrapper.stderr" || fail "wrapper logs contain a fixture secret"
 }
 
@@ -739,6 +748,7 @@ test_mcp_uses_existing_runtime_workflow() {
 
 
 
+
 tunnel_fixture0000000000000000000000000
 https://slate.fixture.ts.net
 fixture-mcp-key
@@ -752,6 +762,7 @@ EOF
   test ! -e "$repo/secrets/jupiter/mcp.yaml" || fail "MCP created separate storage"
   cp "$repo/secrets/jupiter/runtime.yaml" "$work/runtime-before-failure.yaml"
   if run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
 
 
 
@@ -774,6 +785,7 @@ smb-updated-value
 
 
 
+
 EOF
   decrypt_runtime_fixture >"$work/runtime-updated.json"
   jq -e -s '.[0]."openai-mcp-api-key" == .[1]."openai-mcp-api-key" and .[0]."openai-mcp-slate-config" == .[1]."openai-mcp-slate-config" and .[1]."smb-mars-shishi" == "username=shishi\npassword=smb-updated-value"' "$work/runtime-mcp.json" "$work/runtime-updated.json" >/dev/null || fail "normal update lost MCP configuration"
@@ -784,6 +796,7 @@ test_secondary_mcp_shares_slate_and_preserves_credentials() {
   reset_wrapper_fixture
   decrypt_runtime_fixture >"$work/runtime-before.json"
   run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
 
 
 
@@ -821,9 +834,11 @@ EOF
 
 
 
+
 EOF
   cmp "$repo/secrets/jupiter/runtime.yaml" "$work/runtime-before-secondary.yaml" || fail "blank input rewrote both tunnels"
   run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
 
 
 
@@ -843,6 +858,7 @@ EOF
     ($after."openai-mcp-secondary-config" | fromjson | .control_plane.tunnel_id == "tunnel_replacement000000000000000000000")
   ' "$work/runtime-both.json" "$work/runtime-secondary-updated.json" >/dev/null || fail "secondary update changed primary or other secrets"
   run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
 
 
 
@@ -870,6 +886,7 @@ luks-updated-value
 
 
 
+
 tunnel_secondary00000000000000000000000
 mismatch
 other
@@ -882,6 +899,7 @@ EOF
   if run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
 luks-updated-value
 luks-updated-value
+
 
 
 
@@ -902,7 +920,7 @@ test_secondary_mcp_rejects_short_tunnel_id_without_changes() {
   }'
   cp "$repo/secrets/jupiter/bootstrap.yaml" "$work/bootstrap-before-short-id.yaml"
   cp "$repo/secrets/jupiter/runtime.yaml" "$work/runtime-before-short-id.yaml"
-  if printf '%s\n' luks-updated-value luks-updated-value '' '' '' '' tunnel_short fixture-secondary-key fixture-secondary-key |
+  if printf '%s\n' luks-updated-value luks-updated-value '' '' '' '' '' tunnel_short fixture-secondary-key fixture-secondary-key |
     run_init_update >"$work/update.stdout" 2>"$work/update.stderr"; then
     fail "secondary accepted a short tunnel ID rejected by tunnel-client"
   fi
@@ -926,9 +944,9 @@ test_mcp_rejects_same_tunnel_id_in_both_directions() {
     cp "$repo/secrets/jupiter/runtime.yaml" "$work/runtime-before-collision.yaml"
     if {
       if [ "$direction" = secondary ]; then
-        printf '%s\n' luks-updated-value luks-updated-value '' '' '' '' tunnel_primary0000000000000000000000000 fixture-collision-key fixture-collision-key
+        printf '%s\n' luks-updated-value luks-updated-value '' '' '' '' '' tunnel_primary0000000000000000000000000 fixture-collision-key fixture-collision-key
       else
-        printf '%s\n' luks-updated-value luks-updated-value '' '' '' tunnel_secondary00000000000000000000000 https://slate.fixture.ts.net fixture-collision-key fixture-collision-key ''
+        printf '%s\n' luks-updated-value luks-updated-value '' '' '' '' tunnel_secondary00000000000000000000000 https://slate.fixture.ts.net fixture-collision-key fixture-collision-key ''
       fi
     } | run_init_update >"$work/update.stdout" 2>"$work/update.stderr"; then
       printf 'FAIL: %s accepted the other tunnel ID\n' "$direction" >&2
@@ -951,6 +969,8 @@ luks-updated-value
 
 smb-updated-value
 smb-updated-value
+smb-jupiter-updated-value
+smb-jupiter-updated-value
 
 
 
@@ -967,10 +987,11 @@ EOF
   ' "$work/bootstrap-before.json" "$work/bootstrap-after.json" >/dev/null || \
     fail "init update did not preserve empty bootstrap values"
   jq -e '. == {
+    "smb-jupiter-shishi": "username=shishi\npassword=smb-jupiter-updated-value",
     "smb-mars-shishi": "username=shishi\npassword=smb-updated-value",
     "tailscale-oauth-secret": "tskey-client-test-value"
   }' "$work/runtime-after.json" >/dev/null || fail "init update did not preserve empty runtime values"
-  ! rg -F -e 'luks-updated-value' -e 'smb-updated-value' \
+  ! rg -F -e 'luks-updated-value' -e 'smb-updated-value' -e 'smb-jupiter-updated-value' \
     "$work/update.stdout" "$work/update.stderr" || fail "init update logged an entered secret"
 }
 
@@ -978,6 +999,7 @@ test_init_update_adds_missing_oauth_secret() {
   reset_init_update_fixture
   rewrite_runtime 'del(."tailscale-oauth-secret")'
   run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
 
 
 
@@ -992,6 +1014,47 @@ EOF
     fail "init update did not add the missing OAuth secret"
 }
 
+test_init_update_adds_missing_smb_jupiter_secret() {
+  reset_init_update_fixture
+  rewrite_runtime 'del(."smb-jupiter-shishi")'
+  run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
+
+
+smb-jupiter-added-value
+smb-jupiter-added-value
+
+
+
+EOF
+
+  decrypt_runtime_fixture | \
+    jq -e '."smb-jupiter-shishi" == "username=shishi\npassword=smb-jupiter-added-value"' >/dev/null || \
+    fail "init update did not add the missing Jupiter SMB secret"
+  ! rg -F 'smb-jupiter-added-value' "$work/update.stdout" "$work/update.stderr" || \
+    fail "init update logged the added Jupiter SMB secret"
+}
+
+test_init_update_rejects_existing_invalid_smb_jupiter_secret() {
+  local runtime_before
+
+  reset_init_update_fixture
+  rewrite_runtime '."smb-jupiter-shishi" = "password=x"'
+  runtime_before=$(sha256sum "$repo/secrets/jupiter/runtime.yaml")
+  if run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
+
+
+EOF
+  then
+    fail "init update accepted an invalid existing Jupiter SMB secret"
+  fi
+  rg -F 'runtime.yaml の形式が不正' "$work/update.stderr" >/dev/null || \
+    fail "init update rejected invalid Jupiter SMB secret for an unexpected reason"
+  test "$(sha256sum "$repo/secrets/jupiter/runtime.yaml")" = "$runtime_before" || \
+    fail "init update changed an invalid existing runtime.yaml"
+}
+
 test_init_update_preserves_all_existing_secrets_on_empty_input() {
   local bootstrap_before runtime_before
 
@@ -999,6 +1062,7 @@ test_init_update_preserves_all_existing_secrets_on_empty_input() {
   bootstrap_before=$(sha256sum "$repo/secrets/jupiter/bootstrap.yaml")
   runtime_before=$(sha256sum "$repo/secrets/jupiter/runtime.yaml")
   run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
 
 
 
@@ -1020,6 +1084,7 @@ test_init_update_preserves_an_existing_short_primary_credential() {
   bootstrap_before=$(sha256sum "$repo/secrets/jupiter/bootstrap.yaml")
   runtime_before=$(sha256sum "$repo/secrets/jupiter/runtime.yaml")
   if ! run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
 
 
 
@@ -1053,6 +1118,7 @@ luks-updated-value
 luks-updated-value
 
 
+
 tskey-client-first-value
 tskey-client-second-value
 
@@ -1063,6 +1129,7 @@ EOF
         ;;
       empty)
         if run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
+
 
 
 
@@ -1090,6 +1157,7 @@ test_init_update_rejects_non_oauth_client_secrets_without_changes() {
     bootstrap_before=$(sha256sum "$repo/secrets/jupiter/bootstrap.yaml")
     runtime_before=$(sha256sum "$repo/secrets/jupiter/runtime.yaml")
     if run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<EOF
+
 
 
 
@@ -1126,6 +1194,7 @@ test_init_update_rejects_existing_non_oauth_client_secrets() {
 
 
 
+
 EOF
     then
       fail "init update accepted an existing non-OAuth-client secret"
@@ -1146,6 +1215,7 @@ test_init_update_rejects_eof_without_changes() {
   if run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
 luks-updated-value
 luks-updated-value
+
 EOF
   then
     fail "init update accepted EOF before all secret prompts completed"
@@ -1185,6 +1255,7 @@ smb-updated-value
 
 
 
+
 EOF
   then
     fail "init update succeeded after the second publish failed"
@@ -1217,6 +1288,7 @@ EOF
     run_init_update >"$work/update.stdout" 2>"$work/update.stderr" <<'EOF'
 luks-updated-value
 luks-updated-value
+
 
 
 
@@ -1405,6 +1477,9 @@ test_malformed_runtime_values_are_rejected() {
     '."tailscale-oauth-secret" = "client-id-value"' \
     '."tailscale-oauth-secret" = "tskey-auth-test-value"' \
     '."tailscale-oauth-secret" = "tskey-client-"' \
+    'del(."smb-jupiter-shishi")' \
+    '."smb-jupiter-shishi" = ""' \
+    '."smb-jupiter-shishi" = "password=x"' \
     '.unexpected = "extra"'; do
     reset_wrapper_fixture
     rewrite_runtime "$filter"
@@ -1598,6 +1673,8 @@ test_successful_initialization_encrypts_expected_boundaries
 test_initialization_rejects_non_oauth_client_secrets
 test_init_update_updates_entered_values_and_preserves_empty_values
 test_init_update_adds_missing_oauth_secret
+test_init_update_adds_missing_smb_jupiter_secret
+test_init_update_rejects_existing_invalid_smb_jupiter_secret
 test_init_update_preserves_all_existing_secrets_on_empty_input
 test_init_update_preserves_an_existing_short_primary_credential
 test_init_update_rejects_invalid_input_without_changes

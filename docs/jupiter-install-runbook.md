@@ -350,10 +350,12 @@ test ! -e ~/gpg-secret.asc
 
 Jupiter は起動時に SMB 資格情報を `/run/secrets/smb-mars-shishi` へ復号する。
 `/mnt/mars/shishi` へのアクセスが systemd の自動マウントを起動するため、NAS が停止中でも
-Jupiter の起動は継続する。資格情報の内容は表示せず、パーミッションと接続だけを確認する。
+Jupiter の起動は継続する。あわせて SMB サーバー用の資格情報も
+`/run/secrets/smb-jupiter-shishi` へ復号し、`samba-jupiter-password.service` が
+起動時に SMB パスワード DB へ投入する。資格情報の内容は表示せず、パーミッションと接続だけを確認する。
 
 ```bash
-sudo stat -c '%a %U:%G %n' /run/secrets/smb-mars-shishi
+sudo stat -c '%a %U:%G %n' /run/secrets/smb-mars-shishi /run/secrets/smb-jupiter-shishi
 ls /mnt/mars/shishi >/dev/null
 ```
 
