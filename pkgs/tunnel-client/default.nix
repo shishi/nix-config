@@ -6,8 +6,8 @@
 }:
 let
   # Renovate が tag と配布物の SHA-256 を一緒に更新するので、この 2 行は隣接させて書く。
-  tag = "v0.0.22";
-  sha256 = "6705617905a007c3985e97833d809d451777ad6288d64d5fcbc08295db644f60";
+  tag = "v0.0.23";
+  sha256 = "efec9415c4a565f569d93cb535782428bf53d0ec9566afbb80a352e8525c192f";
 in
 stdenvNoCC.mkDerivation {
   pname = "tunnel-client";
