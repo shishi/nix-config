@@ -6,7 +6,9 @@ let
   # /var/lib/samba/private/passdb.tdb に残るため、再起動しても投入し直すだけで済む。
   setSambaPassword = pkgs.writeShellScript "samba-jupiter-set-password" ''
     set -euo pipefail
-    password=$(${pkgs.gnused}/bin/sed -n 's/^password=//p' ${config.sops.secrets."smb-jupiter-shishi".path})
+    password=$(${pkgs.gnused}/bin/sed -n 's/^password=//p' ${
+      config.sops.secrets."smb-jupiter-shishi".path
+    })
     [ -n "$password" ] || {
       printf 'samba-jupiter-password: SMB パスワードが secret に無い\n' >&2
       exit 1

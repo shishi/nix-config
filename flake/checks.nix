@@ -407,7 +407,8 @@
             passwordService = cfg.systemd.services."samba-jupiter-password" or { };
             smbdService = cfg.systemd.services."samba-smbd" or { };
             passwordExecStart = passwordService.serviceConfig.ExecStart or "";
-            smbFirewallPresent = iface:
+            smbFirewallPresent =
+              iface:
               if builtins.elem 445 (cfg.networking.firewall.interfaces.${iface}.allowedTCPPorts or [ ]) then
                 "present"
               else
@@ -469,16 +470,10 @@
               if builtins.elem 445 cfg.networking.firewall.allowedTCPPorts then "present" else "missing"
             }" "missing"
             check passwordService.wantedBy "${
-              if builtins.elem "multi-user.target" (passwordService.wantedBy or [ ]) then
-                "present"
-              else
-                "missing"
+              if builtins.elem "multi-user.target" (passwordService.wantedBy or [ ]) then "present" else "missing"
             }" "present"
             check passwordService.before "${
-              if builtins.elem "samba-smbd.service" (passwordService.before or [ ]) then
-                "present"
-              else
-                "missing"
+              if builtins.elem "samba-smbd.service" (passwordService.before or [ ]) then "present" else "missing"
             }" "present"
             check smbdService.wants "${
               if builtins.elem "samba-jupiter-password.service" (smbdService.wants or [ ]) then
