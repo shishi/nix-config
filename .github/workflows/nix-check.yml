@@ -10,6 +10,10 @@ on:
         description: Check R2 access without building the system
         type: boolean
         default: false
+      check_only:
+        description: Check without publishing the system cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,12 +23,69 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  auto-format:
+    name: auto-format
+    # 同一リポジトリからの push / PR でのみ実行する。フォークからの PR では
+    # GITHUB_TOKEN でフォークへ push できないため対象外とする。
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # PR ではブランチ先頭をチェックアウトする（既定のマージコミットは
+          # detached HEAD のため push できない）。push では github.ref。
+          ref: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref }}
+      - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+      # treefmt の flake check は無効化済み（flake/treefmt.nix の flakeCheck = false）。
+      # ここで checks に treefmt が残っていないことを確認する。
+      - name: Verify the treefmt flake check is disabled
+        run: |
+          checks=$(nix eval --accept-flake-config --no-update-lock-file --json .#checks.x86_64-linux --apply builtins.attrNames)
+          echo "checks.x86_64-linux: $checks"
+          if printf '%s' "$checks" | grep -q treefmt; then
+            echo "treefmt check still present in checks.x86_64-linux"
+            exit 1
+          fi
+      - run: nix fmt --accept-flake-config --no-update-lock-file
+      - name: Commit formatting changes
+        id: format-commit
+        run: |
+          if git diff --quiet; then
+            echo "No formatting changes."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -u
+          git commit -m "style: apply treefmt"
+          git push
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Dispatch checks for the formatted commit
+        if: steps.format-commit.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.event_name == 'pull_request' && github.head_ref || github.ref_name }}
+          CHECK_ONLY: ${{ github.event_name == 'pull_request' }}
+        run: gh workflow run nix-check.yml --ref "$BRANCH" -f check_only="$CHECK_ONLY"
+
   check:
     name: nix-flake-check
-    needs: r2-preflight
+    # auto-format より後に実行し、整形済みのツリーを検査する。auto-format が
+    # 失敗した場合は検査をスキップし、必須チェック未達としてマージを止める。
+    needs: [auto-format, r2-preflight]
     if: >-
       always() && !inputs.preflight_only &&
-      (needs.r2-preflight.result == 'success' || needs.r2-preflight.result == 'skipped')
+      (needs.r2-preflight.result == 'success' || needs.r2-preflight.result == 'skipped') &&
+      (needs.auto-format.result == 'success' || needs.auto-format.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -98,8 +159,8 @@ jobs:
   cache-system:
     name: cache-system (${{ matrix.host }})
     if: >-
-      (github.ref == 'refs/heads/main' && github.event_name == 'push') ||
-      github.event_name == 'workflow_dispatch'
+      ((github.ref == 'refs/heads/main' && github.event_name == 'push') ||
+       github.event_name == 'workflow_dispatch') && !inputs.check_only
     needs: [check, r2-preflight]
     strategy:
       fail-fast: false
