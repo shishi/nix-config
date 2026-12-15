@@ -336,7 +336,7 @@ let
         command = [ "postgrest" ];
       };
       storage = {
-        image = "chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f";
+        image = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168";
         restart = "unless-stopped";
         environment = {
           AWS_ACCESS_KEY_ID = env "S3_ACCESS_KEY_ID";
