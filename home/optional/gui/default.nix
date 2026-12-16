@@ -72,6 +72,7 @@
 
     home.packages = with pkgs; [
       brave
+      (callPackage ../../../pkgs/crosspaste { })
       discord
       ente-auth
       firefox

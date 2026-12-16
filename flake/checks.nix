@@ -145,6 +145,7 @@
         # system に依存しないので、arm64 向けの oracle-cloud-agent もここで照合できる。
         tunnel-client-package = self'.packages.tunnel-client;
         agentgateway-package = self'.packages.agentgateway;
+        crosspaste-package = self'.packages.crosspaste;
         oracle-cloud-agent-package = pkgs.callPackage ../pkgs/oracle-cloud-agent { };
 
         # ビルドと同時に Go のテスト (doCheck) を走らせる

@@ -86,6 +86,18 @@
     {
       "customType": "regex",
       "managerFilePatterns": [
+        "/^pkgs/crosspaste/default\\.nix$/"
+      ],
+      "matchStrings": [
+        "\\btag\\s*=\\s*\"(?<currentValue>[0-9]+(?:\\.[0-9]+){3})\";\\s*sha256\\s*=\\s*\"(?<currentDigest>[a-f0-9]{64})\";"
+      ],
+      "depNameTemplate": "CrossPaste/crosspaste-desktop",
+      "datasourceTemplate": "custom.crosspaste",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
         "/^pkgs/oracle-cloud-agent/default\\.nix$/"
       ],
       "matchStrings": [
@@ -131,6 +143,12 @@
       "defaultRegistryUrlTemplate": "https://api.github.com/repos/agentgateway/agentgateway/releases?per_page=100",
       "transformTemplates": [
         "{\"releases\": [$[draft = false and prerelease = false and assets[name = \"agentgateway-linux-amd64\"].digest].{\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter(assets[name = \"agentgateway-linux-amd64\"].digest, \"sha256:\")}]}"
+      ]
+    },
+    "crosspaste": {
+      "defaultRegistryUrlTemplate": "https://api.github.com/repos/CrossPaste/crosspaste-desktop/releases?per_page=100",
+      "transformTemplates": [
+        "{\"releases\": [$[draft = false and prerelease = false and $match(tag_name, /^[0-9]+(\\.[0-9]+){3}$/)].($assetName := \"crosspaste-\" & $replace(tag_name, /\\.([0-9]+)$/, \"-$1\") & \"-amd64.AppImage\"; $digest := assets[name = $assetName].digest; $match($digest, /^sha256:[a-f0-9]{64}$/) ? {\"version\": tag_name, \"releaseTimestamp\": published_at, \"digest\": $substringAfter($digest, \"sha256:\")})]}"
       ]
     }
   },
