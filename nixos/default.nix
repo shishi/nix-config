@@ -9,10 +9,13 @@
     ./locale.nix
     ./sudo.nix
     ./ssh.nix
+    ./nh.nix
   ];
 
   environment.systemPackages = [
     pkgs.bind.dnsutils
+    # nh が flake を git checkout から読むために必要
+    pkgs.git
     pkgs.neovim
   ];
 
