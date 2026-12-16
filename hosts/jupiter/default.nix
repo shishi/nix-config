@@ -588,11 +588,43 @@ in
 
   # Sunshine。既存の Plasma Wayland セッションを Moonlight へ配信する。
   # autoStart の既定により graphical-session.target と一緒に起動する。
-  # KMS capture は CAP_SYS_ADMIN が無いと Wayland 上で画面を取得できない。
+  # KMS は消灯時に画面を見失うため、KWin から映像を取得する。
   # openFirewall は有効にせず、上の tailscale0 だけへ標準ポートを公開する。
   services.sunshine = {
     enable = true;
-    capSysAdmin = true;
+    settings.capture = "kwin";
+    # 自動選択される Vulkan では、Moonlight が復号した映像が黒一色になる。
+    settings.encoder = "vaapi";
+    applications = {
+      env.PATH = "$(PATH):$(HOME)/.local/bin";
+      apps = [
+        {
+          name = "Desktop";
+          image-path = "desktop.png";
+        }
+        {
+          name = "Low Res Desktop";
+          image-path = "desktop.png";
+          prep-cmd = [
+            {
+              do = "${pkgs.kdePackages.libkscreen}/bin/kscreen-doctor output.eDP-1.mode.1920x1080@60";
+              undo = "${pkgs.kdePackages.libkscreen}/bin/kscreen-doctor output.eDP-1.mode.2560x1440@165";
+            }
+          ];
+        }
+        {
+          name = "Steam Big Picture";
+          image-path = "steam.png";
+          detached = [ "setsid steam steam://open/bigpicture" ];
+          prep-cmd = [
+            {
+              do = "";
+              undo = "setsid steam steam://close/bigpicture";
+            }
+          ];
+        }
+      ];
+    };
   };
 
   # Bluetooth。AX210 に内蔵されていて、カーネルは起動時に hci0 として認識し

@@ -592,9 +592,6 @@
             touch $out
           '';
 
-        # Sunshine は Jupiter の Plasma セッションと一緒に起動し、Wayland の
-        # KMS capture に必要な capability を持つ。管理 UI と配信ポートは
-        # KRdp と同様に tailscale0 だけへ公開する。
         jupiter-sunshine-contract =
           let
             cfg = self.nixosConfigurations.jupiter.config;
@@ -641,7 +638,9 @@
             }
             check sunshine.enable "${if sunshine.enable then "true" else "false"}" "true"
             check sunshine.autoStart "${if sunshine.autoStart then "true" else "false"}" "true"
-            check sunshine.capSysAdmin "${if sunshine.capSysAdmin then "true" else "false"}" "true"
+            check sunshine.capture "${sunshine.settings.capture or ""}" "kwin"
+            check sunshine.encoder "${sunshine.settings.encoder or ""}" "vaapi"
+            check sunshine.capSysAdmin "${if sunshine.capSysAdmin then "true" else "false"}" "false"
             check sunshine.openFirewall "${if sunshine.openFirewall then "true" else "false"}" "false"
             check firewall.sunshineInterfaces \
               "${builtins.concatStringsSep "|" sunshineInterfaces}" "tailscale0"
