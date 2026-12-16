@@ -270,7 +270,7 @@ let
         ];
       };
       kong = {
-        image = "kong:3.9.5@sha256:68befe568d7fa6b97106cce18c619659529a065c6ae9d7717b77e906bf216e9e";
+        image = "kong:3.9.5@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683";
         restart = "unless-stopped";
         volumes = [ "${source}/docker/volumes/api/kong.yml:/home/kong/temp.yml:ro" ];
         environment = {
