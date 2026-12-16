@@ -192,13 +192,9 @@ in
         Translations.LANGUAGE = "en_US";
       };
 
-      # パネルを右へ。panels を宣言すると startup script が全パネルを除去して
-      # 宣言どおり作り直すので、パネルで使うウィジェットはすべてここに並べる
-      # 必要がある(appletsrc ファイル自体の削除は overrideConfig = true のときだけ)。
-      # script は生成 JS の sha256 が前回実行時から変わったときだけ再実行される
-      # (jupiter の ~/.local/share/plasma-manager/scripts/ で実測。2026-08-23)。
-      # つまり GUI での追加は、宣言を変えた後の最初の Plasma セッション開始時に
-      # 消える。宣言が同じ間はセッションをまたいで残り続ける。
+      # 生成された JS のハッシュが変わると、次回ログイン時に plasma-manager が
+      # plasma-org.kde.plasma.desktop-appletsrc を削除し、全パネルを作り直す。
+      # GUI で追加したウィジェットや設定を残すには、ここにも宣言する。
       # kimpanel は fcitx5 の入力モード表示なので落とさない。
       panels = [
         {
@@ -209,6 +205,7 @@ in
               kickoff.settings.General.favorites = [
                 "applications:systemsettings.desktop"
                 "applications:org.kde.dolphin.desktop"
+                "applications:herdr-app.desktop"
                 "applications:com.mitchellh.ghostty.desktop"
                 "applications:brave-browser.desktop"
                 "applications:steam.desktop"
@@ -233,7 +230,7 @@ in
               iconTasks.launchers = [
                 "applications:systemsettings.desktop"
                 "applications:org.kde.dolphin.desktop"
-                "applications:com.mitchellh.ghostty.desktop"
+                "applications:herdr-app.desktop"
                 "applications:brave-browser.desktop"
                 "applications:codex-desktop.desktop"
                 "applications:com.anthropic.Claude.desktop"
