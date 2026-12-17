@@ -1,19 +1,12 @@
 #!/usr/bin/env bash
-#
-# 公開鍵の配置(ssh-copy-id、未配置ならコンソールで設定した root パスワードを 1 回)→
-# nixos-anywhere の disko(ディスク全消去 + LUKS 鍵の注入)→ 対象機上での鍵生成 →
-# install(SSH/GPG 鍵・パスワードハッシュ・sops 鍵の配送 + NixOS 本体)→ 配送確認の
-# 固定順で実行する。lanzaboote の lzbt install が /var/lib/sbctl の署名鍵を要求するため、
-# sbctl 鍵と initrd SSH ホスト鍵は install の前に対象機上で生成して /mnt へ置く
-# (秘密鍵はワークステーションを経由しない)。順序は wrapper が所有し、
-# --phases は受け付けない(docs/jupiter-install-runbook.md)。
+# disko は対象ディスクを消去する。署名鍵と initrd 用の SSH ホスト鍵は
+# 消去後、ブートローダーをインストールする前に対象機で生成する。
 
 set -eEuo pipefail
 umask 077
 
 repo_root=""
 tmpdir=""
-management_age_key_file=""
 bootstrap_json=""
 luks_key=""
 login_password=""
@@ -34,14 +27,6 @@ original_args=()
 die() {
   printf 'jupiter-install: %s\n' "$*" >&2
   exit 1
-}
-
-resolve_management_age_key_file() {
-  if [ -n "${SOPS_AGE_KEY_FILE:-}" ]; then
-    management_age_key_file="$SOPS_AGE_KEY_FILE"
-  else
-    management_age_key_file="$repo_root/secrets/management-age-key.txt"
-  fi
 }
 
 find_repo_root() {
@@ -261,9 +246,7 @@ target_ssh() {
   ssh "${ssh_base_args[@]}" "$target_host" "$@"
 }
 
-# インストーラーの root には authorized_keys が無く、以降の ssh と nixos-anywhere は
-# すべて鍵認証で進むため、最初に自分の公開鍵を置く。未配置ならコンソールで設定した
-# root パスワードを 1 回だけ聞かれ、配置済みなら何も聞かれない(再実行しても安全)。
+# インストーラー起動直後の root には authorized_keys がなく、以降の接続には鍵認証が必要。
 ensure_key_auth() {
   printf 'jupiter-install: [操作] SSH 公開鍵を配置する。未配置なら、コンソールで設定した root パスワードをここで 1 回入力する:\n'
   ssh-copy-id "${ssh_base_args[@]}" "$target_host" || \
@@ -332,7 +315,7 @@ trap 'exit 1' HUP INT TERM
 
 repo_root=$(find_repo_root)
 cd "$repo_root"
-resolve_management_age_key_file
+management_age_key_file="${SOPS_AGE_KEY_FILE:-$repo_root/secrets/management-age-key.txt}"
 reject_managed_args "$@"
 parse_arguments "$@"
 require_tracked_ciphertext

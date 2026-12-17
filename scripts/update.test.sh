@@ -44,7 +44,7 @@ SCRIPT
   git -C "$fixture" config user.email test@example.invalid
   git -C "$fixture" config user.name Test
   git -C "$fixture" add update.sh flake.lock bin calls
-  git -C "$fixture" commit -qm initial
+  git -C "$fixture" commit --no-gpg-sign -qm "test: initialize update fixture"
 }
 
 assert_line() {
@@ -65,9 +65,6 @@ new_fixture "$clean_fixture"
   cd "$clean_fixture"
   UPDATE_CALLS="$clean_fixture/calls" PATH="$clean_fixture/bin:$PATH" "$BASH" ./update.sh
 )
-
-assert_line "nix flake update" "$clean_fixture/calls"
-assert_line "nix flake check" "$clean_fixture/calls"
 
 if [ "$(cat "$clean_fixture/calls")" != "$(printf 'nix flake update\nnix flake check')" ]; then
   echo "FAIL: update must only update flake inputs and then check" >&2

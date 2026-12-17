@@ -25,8 +25,7 @@ concurrency:
 jobs:
   auto-format:
     name: auto-format
-    # 同一リポジトリからの push / PR でのみ実行する。フォークからの PR では
-    # GITHUB_TOKEN でフォークへ push できないため対象外とする。
+    # GITHUB_TOKEN ではフォークへ整形結果を push できない。
     if: >-
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
@@ -45,8 +44,7 @@ jobs:
       - uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      # treefmt の flake check は無効化済み（flake/treefmt.nix の flakeCheck = false）。
-      # ここで checks に treefmt が残っていないことを確認する。
+      # 無効化の設定は flake/treefmt.nix の flakeCheck にある。
       - name: Verify the treefmt flake check is disabled
         run: |
           checks=$(nix eval --accept-flake-config --no-update-lock-file --json .#checks.x86_64-linux --apply builtins.attrNames)
@@ -79,8 +77,6 @@ jobs:
 
   check:
     name: nix-flake-check
-    # auto-format より後に実行し、整形済みのツリーを検査する。auto-format が
-    # 失敗した場合は検査をスキップし、必須チェック未達としてマージを止める。
     needs: [auto-format, r2-preflight]
     if: >-
       always() && !inputs.preflight_only &&
@@ -102,8 +98,7 @@ jobs:
           nix derivation show --accept-flake-config --no-update-lock-file --recursive .#nixosConfigurations.jupiter.config.system.build.toplevel > "$RUNNER_TEMP/jupiter-derivations.json"
           nix develop --accept-flake-config --no-update-lock-file .#cache -c python3 scripts/openwhispr-model-closure.py "$manifest" "$RUNNER_TEMP/jupiter-derivations.json"
       - run: nix flake check --accept-flake-config --no-update-lock-file --print-build-logs
-      # Readest の構成が変わる PR では、基準 commit で作ったデータに更新後の構成を起動して
-      # 互換性を確かめる。この job は必須チェックなので、失敗した更新は自動マージされない。
+      # 互換性検査を必須チェックに含め、失敗した更新の自動マージを止める。
       - name: Detect Readest changes
         id: readest
         if: github.event_name == 'pull_request'

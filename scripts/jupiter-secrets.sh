@@ -13,7 +13,6 @@ update_started=0
 update_committed=0
 primary_credential_min_chars=15
 primary_credential_max_chars=128
-management_age_key_file=""
 ssh_private_key=""
 gpg_signing_key=""
 management_age_recipient=""
@@ -47,10 +46,6 @@ acquire_repo_lock() {
   mkdir -p "$repo_root/secrets/jupiter"
   exec 9>"$repo_root/secrets/jupiter/.jupiter-secrets.lock" || die 'jupiter-secrets lock を作成できない'
   flock -n 9 || die '別の jupiter-secrets が実行中'
-}
-
-resolve_management_age_key_file() {
-  management_age_key_file="${SOPS_AGE_KEY_FILE:-$repo_root/secrets/management-age-key.txt}"
 }
 
 select_tmpfs_root() {
@@ -510,7 +505,7 @@ trap 'cleanup; exit 1' HUP INT TERM
 repo_root=$(find_repo_root)
 cd "$repo_root"
 acquire_repo_lock
-resolve_management_age_key_file
+management_age_key_file="${SOPS_AGE_KEY_FILE:-$repo_root/secrets/management-age-key.txt}"
 
 existing_outputs=0
 for output in secrets/jupiter/.sops.yaml secrets/jupiter/bootstrap.yaml secrets/jupiter/runtime.yaml; do

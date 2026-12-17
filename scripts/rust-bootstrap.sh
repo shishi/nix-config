@@ -38,7 +38,7 @@ ensure_toolchains() {
   if ! rustup default 2>/dev/null | grep -q stable; then
     if ! rustup default stable; then FAIL=1; fi
   fi
-  # rustc とロックステップのコンポーネント(Med-4: 現行構成の rust-analyzer 継続保証)
+  # stable の rustc に対応する rust-analyzer と rust-src を使う。
   if ! timeout 600 rustup component add rust-analyzer rust-src --toolchain stable; then
     note "component add failed (offline?)"
     FAIL=1
@@ -153,8 +153,7 @@ health_check() {
   if ! rustup component list --toolchain stable 2>/dev/null | grep -q 'rust-analyzer.*(installed)'; then
     note "health: rust-analyzer component missing"; ok=0
   fi
-  # High-1 対応: nixpkgs の rustup は nix profile に rustc/cargo の proxy symlink を
-  # 常設する。「nix profile に無いこと」ではなく「解決先が rustup 実体であること」を検証する
+  # nixpkgs の rustup は Nix プロファイルに rustc と cargo のシンボリックリンクを置く。
   for b in rustc cargo; do
     r="$(resolve_in_login_shell "$login_shell" "$b")"
     if [ -z "$r" ]; then
@@ -167,7 +166,6 @@ health_check() {
       *) note "health: $b -> $r -> $target (non-rustup; pre-cutover leftover?)"; ok=0 ;;
     esac
   done
-  # 管理ツールの実行検証(不合格は ok に反映 — false-green を作らない)
   while IFS= read -r b; do
     if ! bin_ok "$b"; then
       note "health: tool $b unhealthy"

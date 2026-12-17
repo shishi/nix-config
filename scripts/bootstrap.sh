@@ -1,17 +1,7 @@
-# 新しいマシンの初期設営を 1 コマンドに畳む:
-#   nix run github:shishi/nix-config#bootstrap
+# 新しい NixOS マシンで nix run github:shishi/nix-config#bootstrap を実行する。
 #
-# nix-config の checkout は nix-config-checkout.service が起動時に clone 済みである
-# ことが前提。bootstrap の責務は dotfiles の clone と setup、nix 適用、SSH 鍵の案内だけ。
-# 順序は dotfiles clone(無認証 HTTPS)→ dotfiles setup → nix 適用 → SSH 鍵の案内。
-# dotfiles は public repo のため、SSH 鍵が無い段階から完走できる。
-# 鍵が要るのは push と private repo(agent-memory)だけなので、最後に状態を
-# 確認して案内を出すに留める。全手順は再実行して安全(冪等)。
-#
-# 動作前提: NixOS であること。この repo が設定を持つのは NixOS ホストだけで、
-# 非 NixOS に適用する経路は無い。
-# NixOS 実機は checked nixos-anywhere wrapper が SSH / GPG 鍵を配送する。
-# その経路でインストール済みなら [4/4] は認証 OK 側を通る。
+# nix-config-checkout.service による clone が済んでいれば、SSH 鍵がなくても
+# 公開の dotfiles を取得して設定を適用できる。
 
 if [ ! -f /etc/NIXOS ]; then
   echo "bootstrap: NixOS ではない。この repo は NixOS ホストの設定だけを持つ" >&2

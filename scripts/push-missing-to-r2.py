@@ -117,13 +117,20 @@ def publish(bucket, outputs_file, sources, client, key_file):
     # Complete every lookup before publishing: errors must not turn into misses.
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
         found = list(pool.map(source_for, closure))
-    absent = [path for path, source in zip(closure, found) if source is None]
-    retained = [path for path, source in zip(closure, found)
-                if source != sources[-1] and RETAINED_PACKAGE.fullmatch(path)]
-    required = [path for path, source in zip(closure, found)
-                if source is None or source == sources[-1] or path in retained]
+    r2 = sources[-1]
+    absent = []
+    copy_to_r2 = []
+    required = []
+    for path, source in zip(closure, found):
+        if source is None:
+            absent.append(path)
+        elif source != r2:
+            if not RETAINED_PACKAGE.fullmatch(path):
+                continue
+            copy_to_r2.append(path)
+        required.append(path)
     print(f'{len(absent)} paths are missing from all configured caches', flush=True)
-    for path in absent + [path for path in retained if path not in absent]:
+    for path in absent + copy_to_r2:
         upload(bucket, path, closure[path], client, key_file)
     return outputs, required
 
