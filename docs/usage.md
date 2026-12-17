@@ -90,6 +90,15 @@ fprintd-list shishi
 nixos-rebuild switch --flake .#dns-osaka-1 --target-host shishi@129.225.177.221 --build-host shishi@129.225.177.221 --use-remote-sudo
 ```
 
+対象機上から自己適用するには、この構成を上のリモート適用で一度反映して、実機に `nh` と `git` を入れておく。その後、初回だけ checkout を作り、以後は `nh os switch` を引数なしで実行する。
+
+```bash
+git clone https://github.com/shishi/nix-config /home/shishi/dev/src/github.com/shishi/nix-config
+nh os switch
+```
+
+`nh` は `programs.nh.flake` の checkout を読み、ホスト名の構成を適用する。更新は checkout で `git pull` してから実行する。
+
 ## リポジトリ管理
 
 | app | コマンド | 使う場面 |
