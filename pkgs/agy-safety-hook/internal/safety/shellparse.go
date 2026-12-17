@@ -393,9 +393,6 @@ func (lx *lexer) readDollarParen() {
 		return
 	}
 	lx.addSub(lx.readBalanced())
-	if lx.i > len(lx.s) {
-		lx.i = len(lx.s)
-	}
 	lx.word.WriteString(lx.s[start:lx.i])
 	lx.inWord = true
 }

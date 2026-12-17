@@ -247,7 +247,6 @@ func (a *analyzer) substitutionLeaks(c *Command) bool {
 			continue
 		}
 		for _, inner := range ParseScript(x) {
-			inner := inner
 			if len(inner.Args) == 0 || inner.Wrapper {
 				continue
 			}
@@ -1178,7 +1177,6 @@ func (a *analyzer) checkGit(c *Command) {
 			protectPaths(r.paths, func(la *analyzer, p string) bool { return la.restoresProtected(p, r.rev != "" && !isHeadRev(r.rev)) })
 			loss("git checkout --force overwrites working tree and ignored files", false, false)
 		case r.restores || o.has(0, "theirs", "ours"):
-			r.restores = true
 			if !r.hasFile && len(r.paths) == 0 {
 				r.paths = o.before
 			}
@@ -1818,12 +1816,11 @@ func (a *analyzer) analyzeInline(c *Command, code string, pc pathCtx) {
 			}
 		}
 	}
-	lc := code
 	for _, fn := range []string{"rmtree(", "rmSync(", "rm_rf(", "remove_dir_all(", "rmdir("} {
-		idx := strings.Index(lc, fn)
+		idx := strings.Index(code, fn)
 		for idx >= 0 {
 			argStart := idx + len(fn)
-			rest := lc[argStart:]
+			rest := code[argStart:]
 			target := ""
 			if strings.HasPrefix(strings.TrimSpace(rest), "os.path.expanduser") || strings.HasPrefix(strings.TrimSpace(rest), "Path.home()") || strings.HasPrefix(strings.TrimSpace(rest), "os.homedir()") || strings.HasPrefix(strings.TrimSpace(rest), "os.environ[\"HOME\"]") || strings.HasPrefix(strings.TrimSpace(rest), "os.environ['HOME']") {
 				target = "~"
@@ -1838,7 +1835,7 @@ func (a *analyzer) analyzeInline(c *Command, code string, pc pathCtx) {
 					a.add(BroadDataLoss, "inline code recursively deletes a broad location", c, p)
 				}
 			}
-			next := strings.Index(lc[argStart:], fn)
+			next := strings.Index(rest, fn)
 			if next < 0 {
 				break
 			}

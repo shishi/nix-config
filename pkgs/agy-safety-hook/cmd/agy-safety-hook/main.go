@@ -1,12 +1,4 @@
 // agy-safety-hook は Antigravity CLI の PreToolUse フック。
-//
-//	agy-safety-hook [hook]                 標準入力の PreToolUse を判定し、Antigravity の JSON を返す
-//	agy-safety-hook check [--file F] [--no-cache] [--fast-only]
-//	                                       判定の詳細 (Verdict) を JSON で表示する
-//	agy-safety-hook bench [--iterations N] [--json]
-//	                                       sh -c 経由で fast path の所要時間を測る
-//	agy-safety-hook stats [--log PATH] [--json]
-//	                                       判定記録を集計する
 package main
 
 import (
@@ -18,11 +10,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -217,12 +210,12 @@ func runBench(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	s := safety.Summarize(lat)
-	sort.Float64s(lat)
+	minLatency := slices.Min(lat)
 	if *asJSON {
-		_ = json.NewEncoder(stdout).Encode(map[string]any{"iterations": *n, "median_ms": s.Median, "p95_ms": s.P95, "min_ms": lat[0], "max_ms": s.Max})
+		_ = json.NewEncoder(stdout).Encode(map[string]any{"iterations": *n, "median_ms": s.Median, "p95_ms": s.P95, "min_ms": minLatency, "max_ms": s.Max})
 		return 0
 	}
-	fmt.Fprintf(stdout, "iterations: %d (sh -c, %d benign fast-path payloads)\nmedian: %.2f ms\np95: %.2f ms\nmin: %.2f ms\nmax: %.2f ms\n", *n, len(files), s.Median, s.P95, lat[0], s.Max)
+	fmt.Fprintf(stdout, "iterations: %d (sh -c, %d benign fast-path payloads)\nmedian: %.2f ms\np95: %.2f ms\nmin: %.2f ms\nmax: %.2f ms\n", *n, len(files), s.Median, s.P95, minLatency, s.Max)
 	return 0
 }
 
@@ -255,35 +248,20 @@ func runStats(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	fmt.Fprintf(stdout, "events: %d (fast-path allows are not logged)\nerrors: %d\n", st.Events, st.Errors)
-	printMap := func(title string, m map[string]int) {
-		fmt.Fprintln(stdout, title+":")
-		keys := make([]string, 0, len(m))
-		for k := range m {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			fmt.Fprintf(stdout, "  %-34s %d\n", k, m[k])
-		}
-	}
-	conv := func(m any) map[string]int {
-		out := map[string]int{}
-		b, _ := json.Marshal(m)
-		_ = json.Unmarshal(b, &out)
-		return out
-	}
-	printMap("by stage", conv(st.ByStage))
-	printMap("by decision", conv(st.ByDecision))
-	printMap("by risk category", conv(st.ByCategory))
+	printCounts(stdout, "by stage", st.ByStage)
+	printCounts(stdout, "by decision", st.ByDecision)
+	printCounts(stdout, "by risk category", st.ByCategory)
 	fmt.Fprintln(stdout, "latency by stage (ms):")
-	stages := make([]string, 0, len(st.Latency))
-	for k := range st.Latency {
-		stages = append(stages, string(k))
-	}
-	sort.Strings(stages)
-	for _, k := range stages {
-		l := st.Latency[safety.Stage(k)]
-		fmt.Fprintf(stdout, "  %-16s n=%d median=%.1f p95=%.1f max=%.1f\n", k, l.Count, l.Median, l.P95, l.Max)
+	for _, stage := range slices.Sorted(maps.Keys(st.Latency)) {
+		l := st.Latency[stage]
+		fmt.Fprintf(stdout, "  %-16s n=%d median=%.1f p95=%.1f max=%.1f\n", stage, l.Count, l.Median, l.P95, l.Max)
 	}
 	return 0
+}
+
+func printCounts[K ~string](out io.Writer, title string, counts map[K]int) {
+	fmt.Fprintln(out, title+":")
+	for _, key := range slices.Sorted(maps.Keys(counts)) {
+		fmt.Fprintf(out, "  %-34s %d\n", key, counts[key])
+	}
 }

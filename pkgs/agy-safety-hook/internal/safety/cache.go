@@ -114,8 +114,7 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 func (c Cache) path(conversationID string) string {
-	sum := sha256.Sum256([]byte(conversationID))
-	return filepath.Join(c.Dir, hex.EncodeToString(sum[:])+".json")
+	return filepath.Join(c.Dir, hashString(conversationID)+".json")
 }
 
 func (c Cache) withLock(conversationID string, exclusive bool, fn func(f *os.File) error) error {
