@@ -21,9 +21,17 @@ for name, port in (("whisper", "8178"), ("cleanup", "8179")):
 
 cleanup = options(config["services"]["openwhispr-cleanup"]["exec"])
 assert cleanup[cleanup.index("--sleep-idle-seconds") + 1] == "-1"
-assert cleanup[cleanup.index("--alias") + 1] == "gemma-4-e4b"
+assert set(cleanup[cleanup.index("--alias") + 1].split(",")) == {"qwen35", "gemma-4-e4b"}
+assert cleanup[cleanup.index("--model") + 1].endswith("/cleanup.gguf")
+assert cleanup[cleanup.index("--mmproj") + 1].endswith("/mmproj.gguf")
+assert cleanup[cleanup.index("--ctx-size") + 1] == "32768"
 assert cleanup[cleanup.index("--spec-type") + 1] == "draft-mtp"
-assert cleanup[cleanup.index("--model-draft") + 1].endswith("/mtp.gguf")
+assert "--model-draft" not in cleanup
+assert cleanup[cleanup.index("--spec-draft-n-min") + 1] == "0"
+assert cleanup[cleanup.index("--spec-draft-n-max") + 1] == "6"
+assert cleanup[cleanup.index("-fa") + 1] == "on"
+assert "--jinja" in cleanup
+assert json.loads(cleanup[cleanup.index("--chat-template-kwargs") + 1]) == {"enable_thinking": False}
 whisper = options(config["services"]["openwhispr-whisper"]["exec"])
 assert "--convert" in whisper
 assert whisper[whisper.index("--language") + 1] == "auto"
