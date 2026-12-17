@@ -1,5 +1,15 @@
 # 利用手順
 
+## nix-config の準備
+
+初回のリモート適用時や起動時に、`nix-config-checkout.service` が作業ツリーのないホストで公開リポジトリを clone する。失敗時は 1 分おきに再試行する。対象機で `systemctl status nix-config-checkout` を実行し、`active (exited)` を確認する。
+
+既存の作業ツリーは自動更新されない。インストールやリモート適用に使った変更が GitHub の `main` に入る前に clone が済んだ場合は、その変更を `main` に統合して push する。続いて対象機で次のコマンドを実行し、変更を取り込んでから初期設定や自己適用に進む。以後も GitHub の更新を取り込むときに使う。
+
+```bash
+git -C "$NH_FLAKE" pull --ff-only
+```
+
 ## jupiter
 
 Slate の既存トンネルの入力・常駐化は [MCP トンネル手順](jupiter-mcp-runbook.md)を使う。
@@ -11,14 +21,14 @@ OpenWhispr の推論モデル常駐化は [OpenWhispr の運用手順](openwhisp
 |---|---|---|
 | `jupiter-secrets` | `nix run .#jupiter-secrets` | SOPS ファイルを手作業で編集せず、Jupiter の秘密情報を一時領域で作成・更新して暗号化する |
 | `jupiter-install` | `nix run .#jupiter-install -- --target-host root@<target> …` | Jupiter の構成を固定し、公開鍵配置(未配置なら root パスワードを 1 回)→ disko(ディスク全消去 + LUKS)→ 対象機上での Secure Boot 鍵生成 → install(秘密の配送 + NixOS 本体)→ 配送確認を固定順で実行する |
-| `bootstrap` | `nix run github:shishi/nix-config#bootstrap` | Jupiter の初回起動後にリポジトリと dotfiles を配置し、設定適用までまとめて進める |
+| `bootstrap` | `nix run github:shishi/nix-config#bootstrap` | dotfiles を配置し、NixOS の設定を適用する |
 | `rust-bootstrap` | `nix run .#rust-bootstrap` | rustup の stable／nightly と管理対象の Cargo ツールを揃える。`-- --repair` は壊れた管理対象ツールを再導入し、この app が過去に導入して管理対象外になった crate を削除する |
 
 ### 初期構築
 
 1. [秘密情報を準備する](#秘密情報)
 2. [NixOS をインストールする](jupiter-install-runbook.md)
-3. 初回起動後にセットアップする。
+3. 初回起動後に [nix-config の準備](#nix-config-の準備)を済ませてから、次のコマンドを実行する。
 
 ```bash
 nix run github:shishi/nix-config#bootstrap
@@ -90,13 +100,13 @@ fprintd-list shishi
 nixos-rebuild switch --flake .#dns-osaka-1 --target-host shishi@129.225.177.221 --build-host shishi@129.225.177.221 --use-remote-sudo
 ```
 
-対象機上から自己適用するには、この構成を上のリモート適用で一度反映する。反映後の起動時に `nix-config-checkout.service` が checkout を自動で clone するので、以後は `nh os switch` を引数なしで実行する。clone が済んだか確認するには `systemctl status nix-config-checkout` を使う。失敗しても 1 分おきに再試行する。
+対象機で [nix-config の準備](#nix-config-の準備)を済ませる。
+
+対象機で次のコマンドを実行すると、`nh` が `NH_FLAKE` の作業ツリーからホスト名に対応する構成を適用する。
 
 ```bash
 nh os switch
 ```
-
-`nh` は `programs.nh.flake` の checkout を読み、ホスト名の構成を適用する。更新は checkout で `git pull` してから実行する。
 
 ## リポジトリ管理
 
