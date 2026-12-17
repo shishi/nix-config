@@ -16,47 +16,28 @@ in
   config = lib.mkIf config.my.skk.enable {
     home.packages = [ pkgs.yaskkserv2 ];
 
-    # libskk StickyShift ルール(定義は home/optional/skk/rules.nix)
     xdg.configFile."libskk/rules/StickyShift/metadata.json".text = builtins.toJSON skkRules.metadata;
     xdg.configFile."libskk/rules/StickyShift/keymap/hiragana.json".text =
       builtins.toJSON skkRules.keymapHiragana;
     xdg.configFile."libskk/rules/StickyShift/keymap/katakana.json".text =
       builtins.toJSON skkRules.keymapKatakana;
 
-    # 数字の直後の記号を半角のまま出す(日付 2026-08-12・時刻 12:30・小数 3.14 など)。
-    # 生成規則と背景は home/optional/skk/rules.nix を参照。
-    # 挙動は flake/checks.nix の skk-rom-kana が libskk 同梱の CLI で検証する。
     xdg.configFile."libskk/rules/StickyShift/rom-kana/default.json".text = builtins.toJSON {
       include = [ "default/default" ];
       define.rom-kana = skkRules.romKana;
     };
 
-    # fcitx5-skk が引く辞書の一覧。fcitx5 は PkgData(~/.local/share/fcitx5)から
-    # skk/dictionary_list を読む。この "ファイルが無ければ既定値" ではなく
-    # 「無ければ辞書ゼロ」なので、宣言しないと変換自体が成立しない
-    # (VM リハーサルで実測: dictionary_list もシステム辞書も存在しなかった)。
-    # 並び順が引き当ての優先順位。
-    #   1. ユーザー辞書(readwrite): 変換の学習と単語登録の保存先
-    #   2. yaskkserv2(server): Google 日本語入力連携を含む主辞書。
-    #      サーバー側は 127.0.0.1 だけを listen するので、宛先も IP で書く。
-    #      localhost は /etc/hosts で ::1 にも解決するため、クライアントが
-    #      IPv6 を先に試して静かに退避辞書へ縮退する余地を残さない。
-    #   3. SKK-JISYO.L(readonly): server 不在時でも変換できるための退避
+    # ファイルが無いと fcitx5-skk は辞書を使わない。この順でユーザー辞書、
+    # yaskkserv2、オフライン用の SKK-JISYO.L を引く。
+    # localhost は ::1 にも解決されるため、IPv4 専用の yaskkserv2 へは IP で接続する。
     xdg.dataFile."fcitx5/skk/dictionary_list".text = ''
       type=file,file=${skkUserDict},mode=readwrite
       type=server,host=127.0.0.1,port=1178
       type=file,file=${skkDictL},mode=readonly,encoding=EUC-JP
     '';
 
-    # 辞書の取得・変換はアトミックに行う:
-    # 一時ファイルへ DL → サイズ検証 → rename。変換も一時出力 → 成功時 rename。
-    # 失敗時は不完全な生成物を残さない(「存在するから取得済み」の誤認で
-    # 自動回復が永久に走らない状態を作らない)。ネットワーク不達は警告のみ(非致命)。
-    #
-    # ダウンロードは短いバックオフでリトライする。統合ホストでは
-    # nixos/home-manager.nix が network-online.target の後に順序付けするため、
-    # ここで想定するのは一時的な DNS / CDN の失敗のみ。総予算 90 秒で打ち切る
-    # (activation のタイムアウトを食い潰さないため)。
+    # 不完全な辞書を取得済みと判定しないよう、取得・変換の成功後にファイルを置き換える。
+    # nixos/optional/home-manager.nix が activation を network-online.target の後に置く。
     home.activation.setupSkkDictionary = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
       (
         set -eu

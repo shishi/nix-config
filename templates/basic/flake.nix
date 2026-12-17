@@ -20,49 +20,17 @@
       perSystem =
         { pkgs, ... }:
         {
-          # treefmtの設定
           treefmt = {
-            # treefmt-nixプロジェクト設定
             projectRootFile = "flake.nix";
-
-            # 各言語のフォーマッター設定
-            programs = {
-              # Nixファイル(この repo 本体と同じ formatter)
-              nixfmt.enable = true;
-
-              # その他の言語の例（必要に応じて有効化）
-              # prettier = {
-              #   enable = true;
-              #   includes = ["*.js" "*.ts" "*.json" "*.md"];
-              # };
-              # rustfmt.enable = true;
-              # gofmt.enable = true;
-              # black.enable = true;
-              # shfmt.enable = true;
-            };
+            programs.nixfmt.enable = true;
           };
 
-          # 開発シェル
           devShells.default = pkgs.mkShell {
-            packages = with pkgs; [
-              # 開発ツールをここに追加
-              # treefmtは自動的に含まれる
-            ];
-
             shellHook = ''
               echo "Welcome to the development shell!"
               echo "Run 'treefmt' to format all files"
             '';
           };
-
-          # パッケージ定義の例
-          # packages.default = pkgs.hello;
-
-          # アプリケーションの例
-          # apps.default = {
-          #   type = "app";
-          #   program = "${pkgs.hello}/bin/hello";
-          # };
         };
     };
 }

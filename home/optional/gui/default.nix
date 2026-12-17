@@ -12,12 +12,9 @@
     inputs.codex-desktop-linux.homeManagerModules.default
   ];
 
-  # DE セッションに依存しない GUI 共通セット
   config = lib.mkIf (config.my.desktopSession != null) {
-    # 既定ブラウザ(XDG 経路)。宣言が無いと mimeinfo.cache の走査順で決まり、
-    # 何が既定になるかがパッケージの増減で変わる。実機では Edge が開く事故が
-    # 起きた(KDE 経路の話は home/optional/gui/kde.nix の BrowserApplication 参照)。
-    # Edge も Chrome も入れてあるが、既定は Brave で固定する。
+    # 既定を指定しないと、mimeinfo.cache の走査順でブラウザーが変わる。
+    # KDE 独自の経路は kde.nix の BrowserApplication で設定する。
     xdg.mimeApps = {
       enable = true;
       defaultApplications = {
@@ -29,18 +26,8 @@
       };
     };
 
-    # **force が要る。** KDE は「既定のアプリケーション」を GUI から変えると
-    # これらのファイルを直接書き、home-manager は管理外のファイルを上書きしない。
-    # 付けないと activation が "Existing file ... would be clobbered" で失敗する
-    # (実機で実際に失敗し、home-manager-shishi.service が落ちて、この commit の
-    # 変更が一切適用されなかった)。新規インストールでも、セッションが一度でも
-    # 起動すれば同じ状態になる。
-    #
-    # 代償として、GUI で関連付けを変えても次の switch で戻る。panels と同じ扱いで、
-    # 変えたいものは repo に書く。
-    #
-    # xdg.mimeApps は 2 箇所に同じ内容を書く(home-manager の
-    # modules/misc/xdg/mime-apps.nix)。両方に force が要る。
+    # Home Manager は同じ関連付けを両方のファイルに書く。KDE が作った既存ファイルも
+    # 上書きできるよう両方に force が必要。GUI での変更は次の switch で戻る。
     xdg.configFile."mimeapps.list".force = true;
     xdg.dataFile."applications/mimeapps.list".force = true;
 
@@ -51,9 +38,7 @@
       settings.Hidden = "true";
     };
 
-    # OpenAI の公式 Linux package を NixOS 向けに包む community distribution。
-    # package の再現性を優先して version 付き upstream URL を使う。
-    # community 独自機能は、用途を確認して明示的に採用したものだけ有効にする。
+    # コミュニティ配布の NixOS パッケージ。追加機能は linuxFeatures で明示する。
     programs.codexDesktopLinux = {
       enable = true;
       computerUseUi.enable = true;

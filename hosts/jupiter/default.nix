@@ -6,7 +6,6 @@
   ...
 }:
 let
-  # DE の単一真実: この 1 変数から system 側 import と HM 側フラグを導出する
   desktop = "kde";
   androidSdk =
     (pkgs.androidenv.composeAndroidPackages {
@@ -297,32 +296,11 @@ in
     "net.ipv4.conf.default.arp_announce" = 2;
   };
 
-  # initrd で NIC を認識させるためのドライバ。nixos-generate-config が生成する
-  # availableKernelModules はストレージ・入力系が中心で NIC ドライバを含まない
-  # ため、hardware-configuration.nix を実機の実物にしても、ここは自動では
-  # 得られない。だから手で宣言する。
-  #
-  # USB イーサのホストコントローラ(xhci_pci)は hardware-configuration.nix 側
-  # から来る。再生成して置き換えたときは、それが残っていることを確認すること。
-  #
-  # **実機に有線 LAN ポートは無い**(Minisforum V3)。内蔵は Intel AX210 の
-  # 無線のみで、initrd に無線を入れると wpa_supplicant と資格情報を initrd へ
-  # 持ち込むことになる。そこまではしない。
-  #
-  # 代わりに **USB イーサネットアダプタを挿しっぱなしにする**前提を採る。
-  # 「復旧が要るときに挿す」は成立しない — 復旧が要るのは TPM 解錠に失敗して
-  # 遠隔にいるときで、その瞬間に挿す手はそこに無い。挿さっていなければ
-  # initrd のリンクは上がらず、復旧手段は物理コンソールだけになる。
-  #
-  # アダプタの型番は固定しない。availableKernelModules は「含まれていれば
-  # そのハードがあるとき適用される」意味論なので、よく使われるチップの集合を
-  # 入れておく。**全部を覆ってはいない。** 足りないと遠隔復旧が静かに使えず、
-  # それが分かるのは障害の最中である。余分に入っていても initrd が数 KB
-  # 増えるだけで害は無い。実際に使うアダプタのドライバ名は
-  #   basename $(readlink /sys/class/net/<iface>/device/driver)
-  # で確認し、ここに無ければ追記する。
-  #
-  # e1000 は VM リハーサル用。消すと flake/checks.nix の boot-contract が落ちる。
+  # TPM 解錠に失敗したときの SSH 復旧には、起動前から USB Ethernet アダプターを接続しておく。
+  # 未接続なら物理コンソールで復旧する。Wi-Fi の資格情報は initrd に入れない。
+  # USB ホストコントローラーの xhci_pci は hardware-configuration.nix で宣言する。
+  # /sys/class/net/<iface>/device/driver のリンク先を確認し、一覧にないドライバーは追加する。
+  # e1000 は VM で復旧手順を試すために必要。
   boot.initrd.availableKernelModules = [
     "e1000"
     "usbnet"
@@ -358,48 +336,10 @@ in
     ) config.users.users.shishi.openssh.authorizedKeys.keys;
   };
 
-  # 実測(VM, 2026-08-21): TPM 解錠を失敗させて initrd SSH を試したところ、
-  # TCP は確立するのに banner が一切返らなかった。initrd の journal を見ると、
-  # 上げていたのは lo だけで実 NIC (VM では enp0s3) は一度も構成されず DHCP も
-  # 走っていなかった。sshd 自体は健全で 3 分間 listening していたが、ゲストに
-  # IP が無いため VirtualBox の NAT がホスト側で accept した TCP をゲストへ
-  # 届けられなかった。根本原因は上記 availableKernelModules に NIC ドライバが
-  # 無く、initrd でリンクが上がっていなかったこと(availableKernelModules
-  # への NIC ドライバ追加で解消)。
-  #
-  # この「TCP 確立・banner 無し」という見え方は、VirtualBox の NAT がホスト側
-  # で accept してからゲストへ転送する実装に起因する VM 固有のもの。実機で
-  # NIC ドライバが欠けた場合はこの中間の accept が無いため、ARP 解決自体が
-  # 失敗して接続拒否かタイムアウトになると考えられる(未確認)。
-  #
-  # initrd 向けの DHCP 定義。**自前で置かないと IP が来ない。**
-  #
-  # 以前はこれを置いていなかった。networking.useDHCP(既定 true)由来の
-  # nixpkgs デフォルト "99-ethernet-default-dhcp" が initrd 側にも自動生成
-  # されるので任せられたため。networking.networkmanager.enable = true は
-  # useDHCP を false にするので、その生成が止まる。
-  #
-  # 実測: NM 有効で
-  # `nix eval .#nixosConfigurations.jupiter.config.boot.initrd.systemd.network.networks`
-  # が `{}` になり、NM を mkForce false に戻すと
-  # ["99-ethernet-default-dhcp" "99-wireless-client-dhcp"] が返る。
-  #
-  # 定義が無いと、ドライバが入っていてリンクが上がり sshd が listen していても
-  # アドレスが付かない。外形は「NIC ドライバ欠落」のときと同じなので、
-  # ドライバを足したことで切り分けが逆方向へ誘導される。
-  #
-  # 無線側(99-wireless-client-dhcp 相当)は置かない。initrd に
-  # wpa_supplicant と資格情報を持ち込まない以上、一致しても接続できない。
-  #
-  # **この matchConfig に Name や Driver の制約を足さないこと。** [Match] は
-  # AND なので、足すとマッチが狭まる。USB イーサは MAC がローカル管理アドレスだと
-  # `enx…` ではなく `usb0` のままになることがあり、`en*` 系の制約から外れる。
-  # boot-contract は Type と DHCP の値しか見ないので、この形は検出できない。
-  #
-  # 名前と中身は nixpkgs の既定と同じにする。Kind = "!*" は仮想インタフェース
-  # (bridge / veth など)を除外する指定で、上流の定義に含まれている(実測:
-  # NM を mkForce false に戻すと matchConfig が {Kind = "!*"; Type = "ether";})。
-  # 同名なので、将来 useDHCP が true へ戻っても衝突せずマージされる。
+  # NetworkManager を有効にすると networking.useDHCP が false になり、
+  # nixpkgs が initrd に DHCP の定義を作らなくなる。上流と同じ名前で定義すると、
+  # useDHCP を有効に戻したときにもマージできる。Kind = "!*" は仮想インターフェースを除く。
+  # Name=en* で絞ると usb0 の機器を、Driver で絞ると異なるチップの機器を取りこぼす。
   boot.initrd.systemd.network.networks."99-ethernet-default-dhcp" = {
     matchConfig = {
       Type = "ether";
@@ -412,18 +352,8 @@ in
   # 復旧経路が「間に合わない」形で死ぬ。
   fileSystems."/".options = [ "x-systemd.device-timeout=infinity" ];
 
-  # **この機体に有線 LAN ポートは無い。** NetworkManager を入れないと、
-  # 無線を AP へ接続させるものが誰も居らず、DHCP 以前にリンクが上がらない
-  # (dhcpcd だけでは無線は繋がらない)。SSH も RDP も届かないので、
-  # ここまでの構成すべてがこれに依存している。
-  #
-  # 有効化すると networking.useDHCP は false になり、
-  # networking.wireless(wpa_supplicant)は NetworkManager 側が立てる。
-  # Plasma の接続 UI(plasma-nm)は plasma6 module が既に入れている。
-  #
-  # 資格情報は NetworkManager が /etc/NetworkManager/system-connections/ に持つ。
-  # public repo にも --extra-files にも出さない。コンソールで一度接続するだけ。
-  # 下の extraGroups の networkmanager はこの宣言と対になっている。
+  # NetworkManager が内蔵 Wi-Fi を AP につなぎ、DHCP を実行する。
+  # 接続の資格情報はコンソールから設定し、/etc/NetworkManager/system-connections/ に保持する。
   networking.networkmanager.enable = true;
 
   # 自宅サーバー運用: SSH 常時 + Docker(unix socket のみ)
@@ -480,39 +410,6 @@ in
     "docker"
     "networkmanager"
   ];
-
-  # Steam。unfree なので flake/default.nix の allowUnfree = true が前提。
-  #
-  # この 1 行が連れてくるもの(すべて eval で確認):
-  # - steam と steam-run(FHS 環境。NixOS では Steam 自身が FHS を要求する)
-  # - hardware.graphics.enable32Bit = true。32bit のゲームと Proton に要る。
-  #   明示しなくても module 側が立てる
-  # - hardware.steam-hardware.enable = true。コントローラ用の udev ルール
-  #
-  # **Steam は firewall の口を増やさない。** remotePlay / dedicatedServer /
-  # localNetworkGameTransfers の openFirewall はいずれも既定 false(eval で確認)。
-  # allowedTCPPorts は 22 だけで、これは services.openssh 由来。3389 は下の RDP の
-  # 宣言で開けているが、Steam とは無関係。Remote Play や LAN 転送を使う段になったら、
-  # そのとき明示的に開ける。
-  #
-  # 32bit の Vulkan ICD(radeon_icd.i686.json)は enable32Bit だけで入る。
-  # hardware.graphics.extraPackages32 は要らない。ここが欠けると 64bit の
-  # タイトルは動くのに 32bit タイトルだけが Vulkan デバイス 0 個で落ちる、
-  # という切り分けにくい壊れ方をするので実際に見て確かめてある。
-  #
-  # 音声は plasma6 が立てる pipewire に乗る(alsa / pulse の互換も有効)。
-  # Steam 側は音声について何も設定しない。
-  #
-  # gamescope と gamemode は入れない。option としては存在するが、
-  # 要るという根拠がまだ無い。必要になってから測って足す。
-  #
-  # **未検証: ゲームが実際に動くこと。** VM には GPU が無いので、確かめてあるのは
-  # ビルドとバイナリの存在とドライバの配置までである。実機で最初に見るのは
-  # RADV が出るか(Ryzen 8840U の iGPU)。vulkan-tools は入れていないので
-  # 一時的に持ってくる。**`nix run` では起動しない** — このパッケージは
-  # bin/vulkan-tools を持たないため、引数から vulkaninfo は選ばれない。
-  #
-  #   nix shell nixpkgs#vulkan-tools -c vulkaninfo --summary
 
   # RDP。krdpserver は 0.0.0.0 に bind するので、到達範囲はここで決まる。
   #
@@ -627,10 +524,6 @@ in
     };
   };
 
-  # Bluetooth。AX210 に内蔵されていて、カーネルは起動時に hci0 として認識し
-  # Intel のファームウェア(intel/ibt-0041-0041.sfi)も読み込み済み。有効化して
-  # いなかったのは宣言が無かったからで、ハードの問題ではない(実測)。
-  # KDE 側の UI は plasma6 が bluedevil を入れるので追加の宣言は要らない。
   hardware.bluetooth.enable = true;
 
   # ── 生体認証: 顔(Howdy)+ 指紋(fprintd)──────────────────────
@@ -698,6 +591,10 @@ in
   security.pam.services.login.howdy.enable = false;
   security.pam.services.login.fprintAuth = false;
 
+  # Steam は allowUnfree が前提。モジュールは 32 ビット Vulkan と
+  # コントローラー用の udev ルールも有効にする。
+  # Remote Play・専用サーバー・LAN 転送のファイアウォール開放は既定で無効。
+  # 実機の Vulkan ドライバーは nix shell nixpkgs#vulkan-tools -c vulkaninfo --summary で確認できる。
   programs.steam.enable = true;
 
   # pipewire は plasma6 が既に立てているが、rtkit が無いとリアルタイム優先度を
@@ -720,14 +617,8 @@ in
     };
   };
 
-  # 初回インストールで nixos-anywhere --extra-files に渡した鍵は、tar が
-  # --no-same-owner で展開されるため所有者が root になる(mode だけが保存される)。
-  # ユーザーの存在有無とは無関係で、--chown home/shishi <uid>:<gid> で直すしかない。
-  # その <uid> を宣言しないと activation が動的に割り当てるため、手順に書く数字を
-  # 構成の側から裏付けられない。ずれた場合の症状は 2 通りで紛らわしい:
-  # uid がずれると鍵は「uid 1000」(= shishi ではない id)の所有になり shishi から
-  # 読めない。home がずれると chown が宛先を外し、鍵は root 所有のまま別の場所に
-  # 残る。どちらかを確かめるには ls -ln で数値 id を見る。
+  # nixos-anywhere の --extra-files は所有者を保持しない。
+  # scripts/jupiter-install.sh が --chown で渡す数値 UID と揃える。
   users.users.shishi.uid = 1000;
 
   # 初回ログイン用のパスワード。値は repo に置かず、SSH / GPG 鍵と同じ
@@ -808,7 +699,6 @@ in
     };
   };
 
-  # DE 不一致の防御(単一真実からの導出が壊された場合に備える)
   assertions = [
     {
       assertion = config.home-manager.users.shishi.my.desktopSession == desktop;

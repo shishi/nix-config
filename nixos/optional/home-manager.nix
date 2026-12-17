@@ -1,14 +1,5 @@
-# 統合ホストにおける home-manager activation の順序制約。
-#
-# HM の activation にはネットワークを使う処理がある(home/skk の辞書取得)。
-# 既定では home-manager-<user>.service が network-online.target より先に走るため、
-# 初回起動では必ず失敗する。VM リハーサルでの実測(2026-08-12):
-#   activation 開始 12:29:21 / 辞書ダウンロード失敗 12:29:23 / network-online 到達 12:29:28
-# 起動時に自動で activation が走るために起きる問題なので、ここで順序を与える。
-#
-# home-manager を取り込まないホスト(DNS サーバー等)でも壊れないよう、
-# 定義済みの HM ユーザーからサービス名を導出する。ユニット名は systemd の
-# エスケープ規則に従う(ハイフンを含むユーザー名で HM 側と食い違わないように)。
+# 初回の Home Manager 有効化で SKK 辞書を取得するため、ネットワークの準備を待つ。
+# ハイフンを含むユーザー名も Home Manager と同じ方法でユニット名に変換する。
 {
   config,
   lib,

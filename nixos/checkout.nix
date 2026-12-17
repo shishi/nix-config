@@ -1,11 +1,5 @@
-# programs.nh.flake の checkout が無いホストで、起動時に公開 repo を
-# 無認証 HTTPS で clone する。dotfiles や SSH 鍵の設営はワークステーション向けの
-# bootstrap(scripts/bootstrap.sh)が担い、ここでは扱わない。
-#
-# 一時ディレクトリへ clone してから rename するため、中断しても
-# .git だけが残る checkout は作らない。それでも .git だけ残った状態に
-# 当たった場合は scripts/bootstrap.sh の clone_if_absent と同じく失敗させ、
-# 黙って「済み」にしない。
+# 初回起動では SSH 鍵がなくても取得できるように HTTPS を使う。
+# 中断した clone を nh が読まないよう、同じ親ディレクトリで完成後に移動する。
 {
   config,
   lib,

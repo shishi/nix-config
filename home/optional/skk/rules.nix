@@ -1,6 +1,4 @@
-# libskk の StickyShift ルール定義。
-# home/optional/skk/default.nix(実配置)と flake/checks.nix(挙動検査)の両方が
-# ここを参照する。定義が 2 箇所にあると検査が実物とずれるため 1 箇所へまとめる。
+# Home Manager の配置と flake/checks.nix の挙動検査で共用する StickyShift ルール。
 { lib }:
 let
   digits = lib.stringToCharacters "0123456789";
@@ -61,15 +59,8 @@ in
     define.keymap.";" = "start-preedit-no-delete";
   };
 
-  # 数字の直後の記号を半角のまま出す差分テーブル。
-  # 大きさは digits x (keepAscii + others の全文字) で決まる。
-  # この積が実際のエントリ数と合うことも skk-rom-kana-coverage が突き合わせるので、
-  # ここに数を書き写さない(書き写すと定義を変えたとき静かに古くなる)。
-  #
-  # 素朴に 0- だけを定義しても動かない。libskk はトライ木のマッチに失敗すると
-  # 保留中のバッファを破棄する(実測: 1,000 が 1, に、123 が 3 になる)。
-  # そこで持ち越しで <数字><後続文字> を網羅し、
-  # 数字を確定して後続文字を引き継ぐことを明示する。
+  # libskk はトライ木のマッチに失敗すると保留中の数字を捨てる。
+  # 数字と後続文字の組み合わせを網羅し、数字を確定して後続文字を引き継ぐ。
   romKana = lib.listToAttrs (
     lib.concatMap (
       d:

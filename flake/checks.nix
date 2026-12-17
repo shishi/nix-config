@@ -3,11 +3,20 @@
   perSystem =
     { pkgs, self', ... }:
     let
-      # eval のみ強制する check(drvPath を text に埋めると評価が走る)
+      checkFunction = ''
+        check() {
+          if [ "$2" != "$3" ]; then
+            echo "$1: expected '$3' but got '$2'"
+            ok=0
+          fi
+        }
+      '';
+
+      showSetting = value: if value == null then "null" else toString value;
+
       evalOnly =
         name: cfg:
-        # unsafeDiscardStringContext が無いと drvPath の文字列コンテキストが
-        # 全依存を持ち込み、`nix flake check` がフル realization してしまう(実測)
+        # drvPath の依存関係を残すと、評価だけの検査でもシステム全体がビルドされる。
         pkgs.writeText "${name}-eval" (
           builtins.unsafeDiscardStringContext cfg.config.system.build.toplevel.drvPath
         );
@@ -62,29 +71,24 @@
               "openwhispr-serve"
             ];
             actual = {
-              services = builtins.listToAttrs (
-                map (
-                  name:
-                  let
-                    service = cfg.systemd.services.${name} or { };
-                    sc = service.serviceConfig or { };
-                  in
-                  {
-                    inherit name;
-                    value = {
-                      exec = sc.ExecStart or "";
-                      user = sc.User or "";
-                      timeout = sc.TimeoutStartSec or "";
-                      state = sc.StateDirectory or "";
-                      preventRestart = sc.RestartPreventExitStatus or [ ];
-                      requires = service.requires or [ ];
-                      requisite = service.unitConfig.Requisite or [ ];
-                      stopIfChanged = service.stopIfChanged or true;
-                      wants = service.wants or [ ];
-                      after = service.after or [ ];
-                    };
-                  }
-                ) serviceNames
+              services = pkgs.lib.genAttrs serviceNames (
+                name:
+                let
+                  service = cfg.systemd.services.${name} or { };
+                  sc = service.serviceConfig or { };
+                in
+                {
+                  exec = sc.ExecStart or "";
+                  user = sc.User or "";
+                  timeout = sc.TimeoutStartSec or "";
+                  state = sc.StateDirectory or "";
+                  preventRestart = sc.RestartPreventExitStatus or [ ];
+                  requires = service.requires or [ ];
+                  requisite = service.unitConfig.Requisite or [ ];
+                  stopIfChanged = service.stopIfChanged or true;
+                  wants = service.wants or [ ];
+                  after = service.after or [ ];
+                }
               );
               tailscaledWants = cfg.systemd.services.tailscaled.wants;
               groups = cfg.users.users.openwhispr.extraGroups or [ ];
@@ -307,8 +311,6 @@
           touch $out
         '';
 
-        # jupiter はスタブ hardware のため隔離名(「実機 OK」と誤読させない)。
-        # 実 hardware-configuration.nix の commit 後に jupiter-toplevel として既定編入する
         jupiter-stub-eval = evalOnly "jupiter-stub" self.nixosConfigurations.jupiter;
 
         dns-osaka-1-eval = evalOnly "dns-osaka-1" self.nixosConfigurations.dns-osaka-1;
@@ -433,12 +435,7 @@
           in
           pkgs.runCommand "jupiter-smb-secrets-contract" { } ''
             ok=1
-            check() {
-              if [ "$2" != "$3" ]; then
-                echo "$1: expected '$3' but got '$2'"
-                ok=0
-              fi
-            }
+            ${checkFunction}
             check sops.age.keyFile "${cfg.sops.age.keyFile}" "/var/lib/sops-nix/key.txt"
             check sops.age.generateKey "${if cfg.sops.age.generateKey then "true" else "false"}" "false"
             check secret.owner "${secret.owner}" "root"
@@ -553,18 +550,12 @@
             rdpInterfaces = builtins.filter (
               name: builtins.elem 3389 (cfg.networking.firewall.interfaces.${name}.allowedTCPPorts or [ ])
             ) (builtins.attrNames cfg.networking.firewall.interfaces);
-            showNullable = value: if value == null then "" else toString value;
           in
           pkgs.runCommand "jupiter-tailscale-contract" { } ''
             ok=1
-            check() {
-              if [ "$2" != "$3" ]; then
-                echo "$1: expected '$3' but got '$2'"
-                ok=0
-              fi
-            }
+            ${checkFunction}
             check tailscale.enable "${if tailscale.enable then "true" else "false"}" "true"
-            check tailscale.authKeyFile "${showNullable tailscale.authKeyFile}" \
+            check tailscale.authKeyFile "${toString tailscale.authKeyFile}" \
               "/run/secrets/tailscale-oauth-secret"
             check tailscale.authKeyParameters.ephemeral "${
               if tailscale.authKeyParameters.ephemeral == false then "false" else "not-false"
@@ -631,12 +622,7 @@
           in
           pkgs.runCommand "jupiter-sunshine-contract" { } ''
             ok=1
-            check() {
-              if [ "$2" != "$3" ]; then
-                echo "$1: expected '$3' but got '$2'"
-                ok=0
-              fi
-            }
+            ${checkFunction}
             check sunshine.enable "${if sunshine.enable then "true" else "false"}" "true"
             check sunshine.autoStart "${if sunshine.autoStart then "true" else "false"}" "true"
             check sunshine.capture "${sunshine.settings.capture or ""}" "kwin"
@@ -653,13 +639,7 @@
             touch $out
           '';
 
-        # freshrss digest の挙動契約。runbook が約束する取得窓(過去 24 時間)、
-        # ID 先行取得と選抜分だけの本文取得、1 バッチ最大 20 件、時間予算での
-        # 打ち切り(要約済み分だけ公開・処理済み化)、digest 自身の再要約除外、
-        # HTTP 3 回制限を unittest で検証する。
-        # 対象機(aarch64)と同じ pkgs.python3 系列の stdlib だけで走る。
-        # PYTHONTZPATH: run_job が Asia/Tokyo で日付を切るため、sandbox に
-        # 無い tzdata を明示する(実機では NixOS が /etc/zoneinfo を持つ)。
+        # 日付の境界に Asia/Tokyo を使うため、ビルド環境にも tzdata が必要。
         freshrss-digest-contract = pkgs.runCommand "freshrss-digest-contract" { } ''
           cp ${../hosts/dns-osaka-1/freshrss_digest.py} freshrss_digest.py
           cp ${../hosts/dns-osaka-1/freshrss_digest_test.py} freshrss_digest_test.py
@@ -686,18 +666,12 @@
             leakedUDP = builtins.filter (
               port: builtins.elem port cfg.networking.firewall.allowedUDPPorts
             ) tailnetUDP;
-            showNullable = value: if value == null then "" else toString value;
           in
           pkgs.runCommand "dns-osaka-1-tailscale-contract" { } ''
             ok=1
-            check() {
-              if [ "$2" != "$3" ]; then
-                echo "$1: expected '$3' but got '$2'"
-                ok=0
-              fi
-            }
+            ${checkFunction}
             check tailscale.enable "${if tailscale.enable then "true" else "false"}" "true"
-            check tailscale.authKeyFile "${showNullable tailscale.authKeyFile}" \
+            check tailscale.authKeyFile "${toString tailscale.authKeyFile}" \
               "/run/secrets/tailscale-oauth-secret"
             check tailscale.authKeyParameters.ephemeral "${
               if tailscale.authKeyParameters.ephemeral == false then "false" else "not-false"
@@ -857,24 +831,7 @@
               touch $out
             '';
 
-        # ロケール契約: 表示は英語、書式は日本の慣習。
-        # SDDM の greeter も同じ値で固定する。nixos/optional/desktop/kde.nix が
-        # display-manager.service の environment へ i18n を写しているが、
-        # その写しが消えても system 側の宣言だけは通ってしまうので、
-        # 宣言が実際に unit へ届いているかをここで突き合わせる。
-        #
-        # 契約は 2 層に分かれている。system 側はリテラルと突き合わせて
-        # ロケール方針そのものを固定し、greeter 側は期待値を i18n から導出して
-        # 「写しが system と一致していること」だけを固定する。
-        # こうすると方針のリテラルはこのファイルの 1 箇所にしか無いので、
-        # locale.nix を変えたときに落ちるのは system 側の行だけになり、
-        # 失敗メッセージが「方針を変えた」のか「写しがずれた」のかを区別できる。
-        # 両側をリテラルで書くと同じ 5 つの値が 2 箇所に並び、片方だけ直して
-        # 「greeter は system と同じ」の意味が壊れる余地が残る。
-        #
-        # 導出の副作用: extraLocaleSettings から例えば LC_TIME が消えると
-        # greeter 側の期待値も "" になり、その行は空同士の比較で素通りする。
-        # ただし同じ消失で system 側の LC_TIME が落ちるので、契約としては検出できる。
+        # システムの設定値と、SDDM がその設定を受け取ることを別々に検査する。
         locale-contract =
           let
             i18n = self.nixosConfigurations.jupiter.config.i18n;
@@ -884,12 +841,7 @@
           in
           pkgs.runCommand "locale-contract" { } ''
             ok=1
-            check() {
-              if [ "$2" != "$3" ]; then
-                echo "$1: expected '$3' but got '$2'"
-                ok=0
-              fi
-            }
+            ${checkFunction}
             # 方針の固定: 期待値はここにしか無いリテラル。
             check defaultLocale "${i18n.defaultLocale}" "en_US.UTF-8"
             check LC_TIME "${i18n.extraLocaleSettings.LC_TIME or ""}" "ja_JP.UTF-8"
@@ -921,22 +873,16 @@
             fcitx5 = self.nixosConfigurations.jupiter.config.i18n.inputMethod.fcitx5;
             inputMethod = fcitx5.settings.inputMethod;
             clipboard = fcitx5.settings.addons.clipboard or { };
-            show = value: if value == null then "null" else toString value;
           in
           pkgs.runCommand "ime-contract" { } ''
             ok=1
-            check() {
-              if [ "$2" != "$3" ]; then
-                echo "$1: expected '$3' but got '$2'"
-                ok=0
-              fi
-            }
+            ${checkFunction}
             check defaultIM "${inputMethod."Groups/0".DefaultIM}" "skk"
             check item0 "${inputMethod."Groups/0/Items/0".Name}" "skk"
             check item0Layout "${inputMethod."Groups/0/Items/0".Layout}" "us"
             check profileEntries "${builtins.concatStringsSep "|" (builtins.attrNames inputMethod)}" \
               "GroupOrder|Groups/0|Groups/0/Items/0"
-            check clipboardHistory "${show clipboard.globalSection."Number of entries"}" "5"
+            check clipboardHistory "${showSetting clipboard.globalSection."Number of entries"}" "5"
             check clipboardTrigger "${clipboard.sections.TriggerKey."0"}" "Control+Alt+Shift+C"
             [ "$ok" = 1 ] || exit 1
             touch $out
@@ -968,7 +914,6 @@
                 "''${args[@]}"
             '';
             settingValue = section: key: ((powerdevilrc.${section}.${key} or { }).value or null);
-            show = value: if value == null then "null" else toString value;
           in
           pkgs.runCommand "sleep-contract"
             {
@@ -979,24 +924,19 @@
             }
             ''
               ok=1
-              check() {
-                if [ "$2" != "$3" ]; then
-                  echo "$1: expected '$3' but got '$2'"
-                  ok=0
-                fi
-              }
-              check AC.autoSuspend.action "${show powerdevil.AC.autoSuspend.action}" "0"
-              check AC.autoSuspend.idleTimeout "${show powerdevil.AC.autoSuspend.idleTimeout}" "null"
-              check AC.turnOffDisplay.idleTimeout "${show powerdevil.AC.turnOffDisplay.idleTimeout}" "900"
-              check AC.turnOffDisplay.enabled "${show (settingValue "AC/Display" "TurnOffDisplayWhenIdle")}" "1"
-              check battery.autoSuspend.action "${show powerdevil.battery.autoSuspend.action}" "1"
-              check battery.autoSuspend.idleTimeout "${show powerdevil.battery.autoSuspend.idleTimeout}" "3600"
-              check battery.turnOffDisplay.idleTimeout "${show powerdevil.battery.turnOffDisplay.idleTimeout}" "900"
-              check battery.turnOffDisplay.enabled "${show (settingValue "Battery/Display" "TurnOffDisplayWhenIdle")}" "1"
-              check lowBattery.autoSuspend.action "${show powerdevil.lowBattery.autoSuspend.action}" "1"
-              check lowBattery.autoSuspend.idleTimeout "${show powerdevil.lowBattery.autoSuspend.idleTimeout}" "300"
-              check lowBattery.turnOffDisplay.idleTimeout "${show powerdevil.lowBattery.turnOffDisplay.idleTimeout}" "900"
-              check lowBattery.turnOffDisplay.enabled "${show (settingValue "LowBattery/Display" "TurnOffDisplayWhenIdle")}" "1"
+              ${checkFunction}
+              check AC.autoSuspend.action "${showSetting powerdevil.AC.autoSuspend.action}" "0"
+              check AC.autoSuspend.idleTimeout "${showSetting powerdevil.AC.autoSuspend.idleTimeout}" "null"
+              check AC.turnOffDisplay.idleTimeout "${showSetting powerdevil.AC.turnOffDisplay.idleTimeout}" "900"
+              check AC.turnOffDisplay.enabled "${showSetting (settingValue "AC/Display" "TurnOffDisplayWhenIdle")}" "1"
+              check battery.autoSuspend.action "${showSetting powerdevil.battery.autoSuspend.action}" "1"
+              check battery.autoSuspend.idleTimeout "${showSetting powerdevil.battery.autoSuspend.idleTimeout}" "3600"
+              check battery.turnOffDisplay.idleTimeout "${showSetting powerdevil.battery.turnOffDisplay.idleTimeout}" "900"
+              check battery.turnOffDisplay.enabled "${showSetting (settingValue "Battery/Display" "TurnOffDisplayWhenIdle")}" "1"
+              check lowBattery.autoSuspend.action "${showSetting powerdevil.lowBattery.autoSuspend.action}" "1"
+              check lowBattery.autoSuspend.idleTimeout "${showSetting powerdevil.lowBattery.autoSuspend.idleTimeout}" "300"
+              check lowBattery.turnOffDisplay.idleTimeout "${showSetting powerdevil.lowBattery.turnOffDisplay.idleTimeout}" "900"
+              check lowBattery.turnOffDisplay.enabled "${showSetting (settingValue "LowBattery/Display" "TurnOffDisplayWhenIdle")}" "1"
               check reloadPowerDevil.after "${
                 builtins.concatStringsSep "|" (hm.home.activation.reloadPowerDevil.after or [ ])
               }" \
@@ -1055,11 +995,10 @@
             notificationConfig = configFile.plasmanotifyrc or { };
             notifications = notificationConfig.Notifications or { };
             popupPosition = (notifications.PopupPosition or { }).value or null;
-            show = value: if value == null then "null" else toString value;
           in
           pkgs.runCommand "notification-contract" { } ''
-            if [ "${show popupPosition}" != "3" ]; then
-              echo "notifications.popupPosition: expected '3' but got '${show popupPosition}'"
+            if [ "${showSetting popupPosition}" != "3" ]; then
+              echo "notifications.popupPosition: expected '3' but got '${showSetting popupPosition}'"
               exit 1
             fi
             touch $out
@@ -1088,37 +1027,14 @@
             cfg = self.nixosConfigurations.jupiter.config;
             b = if cfg.boot.lanzaboote.enable then "true" else "false";
             sdb = if cfg.boot.loader.systemd-boot.enable then "true" else "false";
-            # hosts/jupiter/default.nix の authorizedKeys 生成と文字どおり一致させる。
-            # ここだけの都合でずらすと、以下の 2 check がどちらも無意味な値どうしの
-            # 比較になり気づけない。
             initrdKeyPrefix = ''command="systemctl default" '';
             initrdKeys = cfg.boot.initrd.network.ssh.authorizedKeys;
             bodyKeys = cfg.users.users.shishi.openssh.authorizedKeys.keys;
-            # 区切りに改行を使う。authorizedKeys の 1 エントリは 1 行の文字列
-            # (type + base64 + comment)なので改行は値の内部に現れず、
-            # 連結しても「本数がずれた 2 つの列」が同じ文字列に化けることはない。
             joinKeys = lib.concatStringsSep "\n";
-            # initrd の DHCP 定義は **networking.useDHCP に連動して消える**。
-            # 以前は useDHCP(既定 true)由来の nixpkgs デフォルト
-            # "99-ethernet-default-dhcp" が initrd 側にも生成されるので任せて
-            # いたが、networking.networkmanager.enable = true が useDHCP を
-            # false にするため、その生成が止まる(実測: NM 有効で
-            # boot.initrd.systemd.network.networks が {} になり、
-            # NM を mkForce false に戻すと 2 定義が返る)。
-            #
-            # 定義が無いと、ドライバが入っていてリンクが上がり sshd が listen
-            # していてもアドレスが付かない。外形は NIC ドライバ欠落と同じで、
-            # ビルドも起動も成功するため、気づくのは復旧が要る場面になる。
-            # だから config 側の宣言をここで固定する。
           in
           pkgs.runCommand "boot-contract" { } ''
             ok=1
-            check() {
-              if [ "$2" != "$3" ]; then
-                echo "$1: expected '$3' but got '$2'"
-                ok=0
-              fi
-            }
+            ${checkFunction}
             check lanzaboote.enable "${b}" "true"
             check systemd-boot.enable "${sdb}" "false"
             check pkiBundle "${toString cfg.boot.lanzaboote.pkiBundle}" "/var/lib/sbctl"
@@ -1138,20 +1054,13 @@
             check initrd.network.enable "${if cfg.boot.initrd.network.enable then "true" else "false"}" "true"
             check initrd.ssh.enable "${if cfg.boot.initrd.network.ssh.enable then "true" else "false"}" "true"
             check initrd.ssh.port "${toString cfg.boot.initrd.network.ssh.port}" "2222"
-            # 実際に復旧経路を壊した箇所(実測 2026-08-21): initrd に NIC
-            # ドライバが無いと、sshd が listen していてもリンクが上がらず
-            # 到達不能になる。VM のドライバ名は e1000。availableKernelModules
-            # は「含まれていれば適用される」意味論なので、実機のドライバ名が
-            # 確定しても hosts/jupiter/default.nix 側の e1000 は消さず追記する
-            # (この check は e1000 が引き続き present であることを要求する。
-            # e1000 は VM リハーサル用のドライバで、これを消すと VM での
-            # 検証経路が壊れるため残す)。
+            # 実機のドライバーに加え、復旧手順を VM で試すために e1000 が必要。
             check initrd.availableKernelModules.e1000 "${
               if builtins.elem "e1000" cfg.boot.initrd.availableKernelModules then "present" else "missing"
             }" "present"
             # initrd が無効だと SSH や TPM2 解錠の設定は起動時に使われない。
             check initrd.enable "${if cfg.boot.initrd.enable then "true" else "false"}" "true"
-            # NIC ドライバがあってもこれが無いと IP が来ない(上のコメント参照)。
+            # NetworkManager が useDHCP を無効にすると initrd の既定の DHCP 設定も消える。
             check initrd.dhcpNetwork "${
               if cfg.boot.initrd.systemd.network.networks ? "99-ethernet-default-dhcp" then
                 "present"
@@ -1178,69 +1087,20 @@
               else
                 "missing"
             }" "present"
-            # settings.keyFile が復活すると、この値がそのまま
-            # boot.initrd.luks.devices.cryptroot.keyFile へ伝播し、
-            # systemd-cryptsetup の attach_luks_or_plain_or_bitlk_by_tpm2 が
-            # key_file 非 null を見て LUKS2 ヘッダ内のトークン探索
-            # (attach_luks2_by_tpm2_via_plugin / find_tpm2_auto_data)を一切試さなく
-            # なる。実機の initrd に /tmp/secret.key は存在しないため、これが起きると
-            # 起動時は毎回失敗して対話パスフレーズにフォールバックし、TPM 自動解錠が
-            # 黙って壊れる。インストール時の非対話鍵は settings ではなくトップレベルの
-            # passwordFile(hosts/jupiter/disko.nix)で渡す契約なので、ここでは
-            # keyFile が null のままであることだけを固定する。
+            # keyFile を指定すると起動時に TPM2 トークンが探索されない。
             check luks.keyFile.null "${
               if cfg.boot.initrd.luks.devices.cryptroot.keyFile == null then "null" else "non-null"
             }" "null"
-            # 上の keyFile.null は起動時の契約(非対話 TPM 解錠)だけを固定していて、
-            # インストール時の契約は別に固定しないと守れない。disko の
-            # lib/types/luks.nix (askPassword のデフォルト式) を見ると、
-            # settings.keyFile も passwordFile も設定しなければ askPassword は
-            # 既定で true に戻り、nixos-anywhere 実行中に disko が
-            # `IFS= read -r -s password` で対話プロンプトを出して非対話インストールが
-            # 壊れる。hosts/jupiter/disko.nix の passwordFile を消す/null化する変更は
-            # settings.keyFile に触れないので上の keyFile.null 側は green のまま
-            # 通ってしまい、この askPassword 側でしか壊れたことが見えない。
+            # インストール時は disko の passwordFile がないと対話入力に戻る。
             check disko.askPassword "${
-              if
-                self.nixosConfigurations.jupiter.config.disko.devices.disk.main.content.partitions.luks.content.askPassword
-              then
-                "true"
-              else
-                "false"
+              if cfg.disko.devices.disk.main.content.partitions.luks.content.askPassword then "true" else "false"
             }" "false"
-            # authorizedKeys は本体(nixos/users.nix)の宣言から command= だけ足して
-            # 生成する参照方式(リテラル 2 重化を避けるため)。この契約を守る check は
-            # 本数の一致 1 本では書けない。実装が `map` である限り
-            # length (map f xs) == length xs は恒等式で必ず真になり、本数だけを見る
-            # check は絶対に落ちない。同時に、authorizedKeys を本体と同数の
-            # リテラル(例: 差し替え忘れの古い鍵)へ書き戻す退行も本数は変わらないため
-            # 素通りする。
-            #
-            # かといって「prefix を剥がしたら本体と一致する」の 1 本にもできない。
-            # lib.removePrefix は prefix が無いとき文字列をそのまま返すので、
-            # command= を落とした実装でも「剥がした結果 == 本体」が成立してしまい、
-            # prefix の脱落そのものは検出できない。
-            #
-            # そこで次の 2 つを別々に検査する。
-            # 1) initrd の全鍵が command= prefix を持つこと。
-            # 2) prefix を剥がした結果が、本体の鍵列と順序込みで完全一致すること
-            #    (本数も暗黙に一致する。列の長さが違えば連結結果も一致しない)。
-            # 綴り(公開鍵の中身)は本体の値をそのまま使って比較するだけで、
-            # ここへ鍵文字列を書き写す 2 重化にはならない。
-            #
-            # 検出できないもの: initrd と本体が「たまたま」偶然一致する形で
-            # 両方とも独立に書き換えられた場合(その場合そもそも参照方式ですらない)。
+            # removePrefix は接頭辞がなくても元の文字列を返す。コマンド制限と鍵の一致を別々に検査する。
             check initrd.ssh.authorizedKeys.prefixed "${
               if lib.all (lib.hasPrefix initrdKeyPrefix) initrdKeys then "true" else "false"
             }" "true"
             check initrd.ssh.authorizedKeys.match "${joinKeys (map (lib.removePrefix initrdKeyPrefix) initrdKeys)}" "${joinKeys bodyKeys}"
-            # 上の 2 本は initrdKeys が空リストのとき vacuous に通る。lib.all は
-            # 空リストに対して true を返し、joinKeys [] は両辺とも "" になって
-            # 一致するので、鍵がゼロ本でも prefixed / match は両方 green になる。
-            # authorizedKeys ゼロ本の initrd は「見た目は健全だが誰も入れない」
-            # 遠隔復旧経路そのものであり、この 2 本はまさにその締め出しを検出する
-            # ために置かれている。non-empty をここで別途固定しないと締め出しが
-            # 素通りする。
+            # 両方の鍵リストが空でも上の比較は通ってしまう。
             check initrd.ssh.authorizedKeys.nonEmpty "${
               if initrdKeys != [ ] then "nonempty" else "empty"
             }" "nonempty"
@@ -1298,21 +1158,8 @@
           touch $out
         '';
 
-        # rom-kana 差分テーブルの文字被覆。
-        # skk-rom-kana が「打てば期待どおり出る」ことを代表例で見るのに対し、
-        # こちらは「そもそも全部の文字が定義されているか」を網羅で見る。
-        # 被覆に 1 文字でも穴があると、その文字を数字の直後に打った瞬間に
-        # libskk が保留中の数字を破棄する(実際にバッククォートだけが抜けていた)。
-        #
-        # 期待値の 95 文字は rules.nix から取らずここへ独立に書く。
-        # rules.nix 由来の値どうしを突き合わせても循環していて何も検査できない。
-        # Nix にはコード値から文字を作る関数が無いので、ASCII 印字可能文字
-        # (0x20 スペース 〜 0x7E チルダ)はリテラルで並べるほかない。
-        #
-        # 判定は Nix 側で済ませ、結果は passAsFile でファイルとして渡す
-        # (nix-caches-sync と同じ渡し方)。問題文字には \ " ` $ が入りうるので、
-        # シェルの引数やインデント文字列へ直接載せると別物に化ける
-        # (バッククォートはコマンド置換になる)。
+        # 定義のない文字を数字の直後に打つと libskk が保留中の数字を破棄する。
+        # 印字可能な ASCII 文字を独立に列挙し、シェルが記号を解釈しないよう報告はファイルで渡す。
         skk-rom-kana-coverage =
           let
             inherit (pkgs) lib;
@@ -1320,16 +1167,7 @@
 
             expectedAscii = lib.stringToCharacters " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
 
-            # 問題文字は可能ならコード値を添えて出す。空白のように目で見えない
-            # 文字を 0x20 と名指しするのが目的。
-            #
-            # charToInt は ASCII の表しか持たず、0x80 以上のバイトを渡すと
-            # attribute missing で評価ごと死ぬ(実測。builtins.tryEval でも捕まらず、
-            # lib.strings.asciiTable も export されていないので存在確認もできない)。
-            # others へ非 ASCII が紛れると stringToCharacters がバイトへ分解して
-            # この経路に入るため、expectedAscii への所属ではなく
-            # リテラルに依存しない判定で入口を塞ぐ。
-            # builtins.match は任意のバイトに対して null を返すだけで throw しない(実測)。
+            # charToInt に非 ASCII バイトを渡すと、問題の文字を報告する前に評価が失敗する。
             isPrintableAscii = c: builtins.match "[ -~]" c != null;
             showChar =
               c:
@@ -1346,29 +1184,14 @@
             extra = lib.filter (c: !(lib.elem c expectedAscii)) covered;
             overlap = lib.filter (c: lib.elem c others) keepAscii;
 
-            # 期待値リテラルそのものの自己検査。他の判定はすべてこれを基準にするので、
-            # ここが崩れると check は静かに嘘をつく。個数だけでなく
-            # 「0x20 から 0x7E が順に並んでいる」ことまで見る。
-            # && の右辺は遅延評価なので、非 ASCII 混入時に charToInt へは届かない。
             literalOk =
               lib.all isPrintableAscii expectedAscii
               && map lib.strings.charToInt expectedAscii == lib.range 32 126;
 
-            # エントリ数は assert する定数ではなく導出値。digits の要素数 x 覆った
-            # 文字数で、どちらの長さもここには書かない。romKana は listToAttrs が
-            # 重複キーを畳むので、digits か covered に重複があればここが必ずずれる
-            # (covered 側はどの文字かを上の行が名指しする)。
-            #
-            # ここが見るのはキーの本数だけで、綴り方は見ない。既存の skk-rom-kana
-            # check は代表的な打鍵を 13 通り試すだけなので、950 キー全部の綴りを
-            # 保証するものではない(例: キーを "${d}${s}" から "${s}${d}" へ
-            # 入れ替えても本数は変わらず、どちらの check も通ってしまう)。
+            # listToAttrs が重複キーをまとめるため、生成後の件数も照合する。
             expectedEntries = builtins.length digits * builtins.length covered;
             actualEntries = builtins.length (builtins.attrNames skkRules.romKana);
 
-            # リテラルが壊れているときは他を並べない。missing / extra は壊れた基準
-            # からの派生値で、rules.nix 側の問題に見えてしまう
-            # (実測: リテラルから ~ を落とすと ~ が「印字可能外」と報告された)。
             problems =
               if !literalOk then
                 [
@@ -1392,11 +1215,7 @@
             ''
               if [ -s "$reportPath" ]; then
                 echo "skk rom-kana coverage is broken:"
-                # 各行は問題文字を生のまま含む。印字可能 ASCII には 0xNN が付くが、
-                # 制御文字と非 ASCII バイトには付かない(上の showChar 参照)ので、
-                # -A(= -vET)で可視化する。-v だけでは TAB と LF が素通しになり
-                # (実測)、LF が混入すると報告が黙って複数行へ割れて読めなくなる。
-                # -A なら TAB は ^I、非 ASCII は M-xx、行末は $ で見える。
+                # タブや改行なども判別できるようにする。
                 cat -A "$reportPath"
                 exit 1
               fi
@@ -1413,15 +1232,7 @@
             cfg = self.nixosConfigurations.jupiter.config;
             u = cfg.users.users.shishi;
             gid = cfg.users.groups.${u.group}.gid;
-            # この repo は public なので、shishi のパスワードを構成に書かない
-            # (見ているのは shishi の分だけで、他ユーザーは対象外)。
-            # hashedPasswordFile が埋まっているかだけを見ると、initialPassword を
-            # 足し戻した変更を捕まえられないので、値を保持する option を直接見る。
-            # 値を保持するのはこの 4 つで、hashedPasswordFile はパスなので入らない。
-            #
-            # ただし hashedPasswordFile に pkgs.writeText や ./secret のような
-            # store path を渡すと、この 4 つはすべて null のままリテラルが
-            # public repo へ入る。store の下を指していないことも見る。
+            # パスワードを直接指定しなくても、hashedPasswordFile が Nix ストアを指すと公開される。
             literalPassword =
               u.initialPassword != null
               || u.initialHashedPassword != null
@@ -1497,12 +1308,7 @@
                   ok=0
                 fi
               '') obsoleteRunbookText}
-              check() {
-                if [ "$2" != "$3" ]; then
-                  echo "$1: expected '$3' but got '$2'"
-                  ok=0
-                fi
-              }
+              ${checkFunction}
               check users.users.shishi.uid '${toString u.uid}' '1000'
               check users.users.shishi.group '${u.group}' 'users'
               check users.groups.users.gid '${toString gid}' '100'

@@ -39,8 +39,7 @@ in
   # hm-session-vars 向けの宣言のみ。
   home.sessionPath = [ "$HOME/.cargo/bin" ];
 
-  # sccache + mold(native のみ)+ alias。クロスターゲットと jobs 固定は
-  # 置かない(必要なプロジェクトが devshell で個別設定する)
+  # クロスターゲットと並列数は、必要なプロジェクトの devShell で設定する。
   home.file.".cargo/config.toml".text = ''
     [build]
     rustc-wrapper = "${pkgs.sccache}/bin/sccache"

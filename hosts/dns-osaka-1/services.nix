@@ -6,6 +6,18 @@
 }:
 let
   ollamaModel = "qwen3:4b-instruct-2507-q4_K_M";
+  digestLocations = {
+    "= /digest.atom" = {
+      alias = "/var/lib/freshrss-digest/public/digest.atom";
+      # nginx は既定で application/atom+xml に charset を付けない。
+      extraConfig = ''
+        default_type application/atom+xml;
+        charset utf-8;
+        charset_types application/atom+xml;
+      '';
+    };
+    "/".return = "404";
+  };
   freshrssDigest = pkgs.writeTextFile {
     name = "freshrss-digest";
     destination = "/bin/freshrss-digest";
@@ -401,15 +413,7 @@ in
         }
       ];
       basicAuthFile = config.sops.secrets."digest-htpasswd".path;
-      locations."= /digest.atom" = {
-        alias = "/var/lib/freshrss-digest/public/digest.atom";
-        extraConfig = ''
-          default_type application/atom+xml;
-          charset utf-8;
-          charset_types application/atom+xml;
-        '';
-      };
-      locations."/".return = "404";
+      locations = digestLocations;
     };
     virtualHosts."freshrss-digest" = {
       default = true;
@@ -419,17 +423,7 @@ in
           port = 8080;
         }
       ];
-      locations."= /digest.atom" = {
-        alias = "/var/lib/freshrss-digest/public/digest.atom";
-        # charset_types: nginx が charset を付ける MIME type の既定に
-        # application/atom+xml は含まれないため明示する
-        extraConfig = ''
-          default_type application/atom+xml;
-          charset utf-8;
-          charset_types application/atom+xml;
-        '';
-      };
-      locations."/".return = "404";
+      locations = digestLocations;
     };
   };
 }

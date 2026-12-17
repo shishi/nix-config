@@ -8,7 +8,6 @@
     bubblewrap
     bun
     curl
-    # deno
     emacs
     eza
     fd

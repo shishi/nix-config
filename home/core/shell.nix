@@ -1,6 +1,5 @@
 { ... }:
 let
-  # bash 用 alias 定義。fish 側は dotfiles の config.fish(abbr)が正
   aliases = {
     ll = "ls -la";
     n = "nvim";
@@ -38,8 +37,6 @@ in
     shellAliases = aliases;
   };
 
-  # fish への env/alias 供給は行わない。dotfiles の config.fish が
-  # abbr・EDITOR・LESS・PAGER を既に所有しており、ここから供給すると
-  # リッチな設定を素朴な値で後から上書きして劣化させる(実測)。
-  # NH_FLAKE も dotfiles 直書き。fish 側の PATH / env / alias の正は dotfiles
+  # fish の PATH・環境変数・略語は dotfiles の config.fish が管理する。
+  # ここから設定すると、config.fish の値を上書きする。
 }

@@ -32,13 +32,8 @@
             inherit system;
           };
 
-          # ruby 本体がビルドされた nixpkgs。ネイティブ拡張のビルドに関わるもの
-          # (コンパイラ、および拡張がリンクするライブラリ)は必ずこちらから取る。
-          # 揃えないと .so が新しい glibc でビルドされ、実行時は ruby 側の古い
-          # glibc が載るため、新しい側にしかないシンボルを掴んだ gem が require で
-          # 落ちる(GLIBC_ABI_* not found)。
-          #   ライブラリを足す例: rubyPkgs.libyaml / rubyPkgs.postgresql
-          #   ABI に関わらない道具(linter 等)は unstable の pkgs から取ってよい。
+          # Ruby 側の glibc にないシンボルを使うネイティブ拡張は require 時に失敗する。
+          # コンパイラーとリンク先のライブラリは rubyPkgs から取る。
           rubyPkgs = inputs.nixpkgs-ruby.inputs.nixpkgs.legacyPackages.${system};
         in
         {
@@ -48,12 +43,8 @@
               rubyPkgs.pkg-config
             ];
 
-            # gem の置き場所を「この ruby ビルド」ごとに分ける。
-            # 鍵に store path を使う理由: バージョン文字列が同じでもビルドが違えば
-            # ネイティブ拡張が焼き込む libruby / glibc の RUNPATH が変わり、
-            # 混在すると require 時に LoadError になる。
-            # 置き場所が .git の中なので worktree 間で自動的に共有され、
-            # git は自分のディレクトリを追跡しないので .gitignore も要らない。
+            # 同じバージョンでも libruby のパスが異なるため、gem は Ruby のビルドごとに分ける。
+            # Git の共通ディレクトリに置くと worktree 間で共有できる。
             shellHook = ''
               # 絶対パス化は cd + pwd で行う(--path-format は git 2.31+ 限定で、
               # 古い git だと静かに非 git 扱いへ落ちてリポジトリ内に gem 木ができる)。

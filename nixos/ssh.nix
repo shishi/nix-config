@@ -1,30 +1,4 @@
-# SSH の認証は鍵のみ。openssh を有効にしていないホストでは何も起きない。
-#
-# sudo.nix で shishi の sudo をパスワード不要にしたため、パスワードで SSH に
-# 入れる経路が残っていると「22 番へ到達 + パスワード」だけで root になれてしまう。
-# users.nix はパスワードを宣言しない。必要なホストだけが
-# users.users.shishi.hashedPasswordFile でインストール時に配る。
-# その値を知る相手にネットワーク越しの入口を与えないため、鍵認証を唯一の
-# 入口にする。
-#
-# コンソールログインの退避手段は、ハッシュを配ったホストにしか無い。
-# 配っていないホストで**新規に作られた**ユーザーは shadow が `!` になる。
-# 既にインストール済みの機体には旧パスワードが残る(users.nix 参照)。
-#
-# GitHub の host key はここで固定する。新規マシンの known_hosts は空なので、
-# 素の `git clone git@github.com:...` が host key 確認の対話で止まる。初回起動
-# 直後の nix-config / dotfiles の clone がまさにそれに当たり、非対話で流すと
-# そこで詰む。dotfiles の setup.sh は内部で GIT_SSH_COMMAND に accept-new を
-# 入れるが、それは setup.sh が始まってからの話で、その前の clone には効かない。
-#
-# accept-new(初回を無条件に受理)ではなく実鍵を書くのは、TOFU をやめるため。
-# 値は ssh-keyscan で取り、GitHub が公開している指紋(https://api.github.com/meta
-# の ssh_key_fingerprints)と 3 本とも一致することを確認した(2026-08-23):
-#   RSA     SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s
-#   ECDSA   SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM
-#   ED25519 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
-# GitHub が鍵を入れ替えたらここも入れ替える。そのときは clone が
-# REMOTE HOST IDENTIFICATION HAS CHANGED で止まるので、黙って通ることはない。
+# パスワードだけで SSH からパスワード不要の sudo に到達させない。
 { ... }:
 {
   services.openssh.settings = {
@@ -32,6 +6,8 @@
     KbdInteractiveAuthentication = false;
   };
 
+  # 初回の SSH 接続でも未確認の鍵を受け入れず、対話なしで検証する。
+  # 鍵の更新時は https://api.github.com/meta の ssh_key_fingerprints と照合する。
   programs.ssh.knownHosts = {
     "github.com-rsa" = {
       hostNames = [ "github.com" ];

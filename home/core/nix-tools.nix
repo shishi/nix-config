@@ -4,10 +4,8 @@
   ...
 }:
 {
-  # nix 専用ドメインの集約。
-  # programs.nh は HM 側では有効にしない。NixOS ホストは NixOS 側 programs.nh を使う
-  # (HM 側 nh を有効にすると nh home switch が system 世代の外に home 世代を
-  #  作る第 2 の適用経路になるため)。
+  # NixOS 側の programs.nh を使う。Home Manager 側で有効にすると、
+  # nh home switch がシステム世代の外にホーム世代を作る。
   imports = [ inputs.nix-index-database.homeModules.nix-index ];
 
   programs.nix-index.enable = true;

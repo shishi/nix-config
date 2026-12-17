@@ -1,5 +1,3 @@
-# ホスト非依存の app。どのマシンでも同じ意味を持つ。
-# provision 対象ホストの対(<host>-secrets / <host>-install)は ./default.nix。
 { self, ... }:
 {
   perSystem =
@@ -50,9 +48,6 @@
           program = "${rustBootstrap}/bin/rust-bootstrap";
         };
 
-        # 新規マシンの初期設営(clone → dotfiles setup → nix 適用 → 鍵の案内)。
-        # public repo なので鍵の無いマシンからも直接叩ける:
-        #   nix run github:shishi/nix-config#bootstrap
         bootstrap = {
           type = "app";
           meta.description = "Set up a new machine with dotfiles and Nix configuration";

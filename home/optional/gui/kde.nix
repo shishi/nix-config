@@ -10,19 +10,9 @@ let
   krdpCert = "${krdpDir}/server.crt";
   krdpCertKey = "${krdpDir}/server.key";
 
-  # krdpserver は TLS 証明書を生成せず、無ければ起動を拒む
-  # (src/Server.cpp が exists() を見て「required for the server to run!」)。
-  # KCM 経由で作らせると有効期限が 1 日になるので、生成も期限もこちらで持つ。
-  #
-  # 判定は「使える鍵対か」で行う。証明書と鍵をそれぞれ単体で parse できるかだけを
-  # 見ると、片方だけ差し替わった対応しないペアを「ある」と誤認する。両方 parse
-  # できてしまうので二度と作り直されず、krdpserver は起動はして TLS で毎回失敗する。
-  # 公開鍵の一致と有効期限まで見れば、その状態は次の起動で必ず作り直される。
-  #
-  # 生成は一時ファイルへ書いて mv で置く。途中で落ちても、残るのは判定に落ちる
-  # 組み合わせなので次の起動で作り直される。
-  #
-  # コマンドはすべて store のパスで呼ぶ。writeShellScript は PATH を固定しない。
+  # krdpserver は証明書が無いと起動せず、KCM が作る証明書は 1 日で失効する。
+  # 期限と公開鍵の一致を確認する。生成中に停止して片方だけ置き換わった場合も、
+  # 次回起動時に不一致を検出して再生成できる。writeShellScript は PATH を固定しない。
   krdpCertScript = pkgs.writeShellScript "krdp-certificate" ''
     set -eu
     cert="$1"
@@ -154,19 +144,8 @@ in
         General.SystemUserEnabled = true;
       };
 
-      # 既定ブラウザ。**KDE は xdg-mime とは別の経路で決める。**
-      #
-      # 実機(2026-08-23)では `xdg-settings get default-web-browser` も
-      # `xdg-mime query default x-scheme-handler/https` も brave-browser.desktop を
-      # 返すのに、ChatGPT Desktop からリンクを開くと Edge が起動した。KDE の
-      # kioclient は kdeglobals の BrowserApplication を先に見て、未設定なら
-      # ksycoca の関連付け順で選ぶ。brave と edge はどちらも .desktop を 2 つ
-      # (brave-browser / com.brave.Browser、microsoft-edge / com.microsoft.Edge)
-      # 持ち、InitialPreference はどれにも無いので、順位が何で決まるかは
-      # 上流依存になる。**明示すれば依存しなくなる**ので明示する。
-      #
-      # mimeapps.list 側(XDG 経路)は home/optional/gui/default.nix の xdg.mimeApps で
-      # 宣言している。両方書くのは、どちらの経路で開かれるかがアプリ次第だから。
+      # kioclient は kdeglobals を先に見る。未設定では ksycoca の順位で選ぶため、
+      # default.nix の XDG 設定に加えて KDE の既定もここで指定する。
       configFile."kdeglobals".General.BrowserApplication = "brave-browser.desktop";
 
       # Baloo のファイル索引を止める。索引はファイル名と中身をローカルに貯めるだけで
@@ -217,16 +196,8 @@ in
             }
             "org.kde.plasma.pager"
             {
-              # taskbar に固定するもの。並び順はこのリストの順。
-              # .desktop の実名は実機で確認した(brave は brave-browser.desktop と
-              # com.brave.Browser.desktop の 2 つを持つ。前者を使う)。
-              #
-              # 必ず applications: 形式で書く。GUI でピン留めすると
-              # file:///nix/store/...-user-environment/... の絶対パスで記録され、
-              # GC で旧パスが消えた時点でピンが死ぬ(wezterm を GUI で留めたら
-              # この形で記録されていた。2026-08-23 実機)。Exec が絶対 store
-              # パスの .desktop なら、死ぬまでの間も旧世代を起動し続ける
-              # (wezterm の Exec は bare name なので PATH 解決で新世代が動く)。
+              # GUI から固定すると旧世代の Nix ストアパスが記録されることがある。
+              # GC 後も起動できるよう applications: に .desktop ID を指定する。
               iconTasks.launchers = [
                 "applications:systemsettings.desktop"
                 "applications:org.kde.dolphin.desktop"
@@ -393,20 +364,9 @@ in
       fi
     '';
 
-    # RDP 越しの視認性・操作性のため、実機パネル(eDP-1)を既定のネイティブ
-    # 解像度(2560x1600, scale 1.25)とは別の解像度に固定する(実測して決めた
-    # 値。2026-08-23)。KWin は出力設定を ~/.config/kwinoutputconfig.json に
-    # 自動保存して次回セッションにも引き継ぐが、そのファイルは home-manager
-    # 管理外の実ファイルなので、再インストールすると消えて既定値に戻る。
-    # ここで宣言してセッション開始のたびに強制することで、再インストール後も
-    # 再現させる。
-    #
-    # mode は kscreen-doctor の内部モード ID ではなく WIDTHxHEIGHT@REFRESH の
-    # 名前文字列で指定する。ID はモニタの接続構成(krdpserver の仮想出力が
-    # 同時に存在するかどうか等)によって番号が振り直されるため不安定。
-    # REFRESH は kscreen-doctor -j の "name" フィールドが整数に丸めた表記
-    # ("2560x1440@165"、実際のリフレッシュレートは 164.898Hz)を使う必要が
-    # あり、丸めていない値(@164.90 や @164)は一致せず無視される(実測)。
+    # RDP 用の解像度をセッション開始時に設定し、再インストール後も再現する。
+    # kscreen-doctor -j のモード名を使う。ID はモニター構成で変わり、
+    # リフレッシュレートは名前に含まれる丸めた整数と一致させる。
     systemd.user.services.krdp-display-preset = {
       Unit = {
         Description = "Pin eDP-1 resolution/scale for RDP readability";

@@ -1,7 +1,5 @@
-# 実機で `nixos-generate-config --show-hardware-config --no-filesystems` を実行した
-# 出力(2026-08-22 取得)。ファイルシステムは hosts/jupiter/disko.nix が宣言する
-# のでここには無い。initrd の USB イーサドライバもここには出ないため、
-# hosts/jupiter/default.nix の boot.initrd.availableKernelModules で宣言する。
+# 実機の `nixos-generate-config --show-hardware-config --no-filesystems` の出力。
+# ファイルシステムは disko.nix、initrd の USB Ethernet ドライバーは default.nix に置く。
 {
   config,
   lib,
