@@ -10,6 +10,7 @@
     ./sudo.nix
     ./ssh.nix
     ./nh.nix
+    ./checkout.nix
   ];
 
   environment.systemPackages = [
