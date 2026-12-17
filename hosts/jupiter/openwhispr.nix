@@ -66,6 +66,23 @@ let
   };
   whisper = pkgs.whisper-cpp-vulkan;
   cleanup = pkgs.llama-cpp.override { vulkanSupport = true; };
+  cleanupWarmup = pkgs.writeText "openwhispr-cleanup-warmup.json" (
+    builtins.toJSON {
+      model = "qwen35";
+      messages = [
+        {
+          role = "system";
+          content = "日本語の音声入力に句読点を補い、整形した本文だけを返してください。";
+        }
+        {
+          role = "user";
+          content = "今日は朝からよく晴れています図書館へ行く前に返却する本をまとめてください駅の北口から歩いて十分ほどで到着します開館時間は午前九時から午後六時までです入口の右側に返却用の箱があります読み終えた本を返したら次に借りたい本を探してください二階には旅行の本と地図があります読みたい本が貸し出し中なら受付で予約できます帰りは公園を通って駅へ向かいます";
+        }
+      ];
+      temperature = 0;
+      max_tokens = 16;
+    }
+  );
   inferenceServices = [
     "openwhispr-whisper.service"
     "openwhispr-cleanup.service"
@@ -141,7 +158,10 @@ in
         ExecStart =
           "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias qwen35,gemma-4-e4b --parallel 1 --ctx-size 32768 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 6 -fa on --jinja --chat-template-kwargs "
           + utils.escapeSystemdExecArg (builtins.toJSON { enable_thinking = false; });
-        ExecStartPost = "${lib.getExe ready} http://127.0.0.1:8179/health";
+        ExecStartPost = [
+          "${lib.getExe ready} http://127.0.0.1:8179/health"
+          "-${lib.getExe pkgs.curl} --silent --show-error --fail --max-time 30 --output /dev/null --json @${cleanupWarmup} http://127.0.0.1:8179/v1/chat/completions"
+        ];
       };
     };
     openwhispr-serve = {
