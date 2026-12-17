@@ -156,7 +156,7 @@ in
       description = "OpenWhispr cleanup and chat with Qwen3.5 9B Heretic";
       serviceConfig = {
         ExecStart =
-          "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias qwen35,gemma-4-e4b --parallel 1 --ctx-size 32768 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 6 -fa on --jinja --chat-template-kwargs "
+          "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias qwen35,gemma-4-e4b --parallel 2 --ctx-size 65536 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 6 -fa on --jinja --chat-template-kwargs "
           + utils.escapeSystemdExecArg (builtins.toJSON { enable_thinking = false; });
         ExecStartPost = [
           "${lib.getExe ready} http://127.0.0.1:8179/health"

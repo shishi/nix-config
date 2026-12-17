@@ -24,7 +24,9 @@ assert cleanup[cleanup.index("--sleep-idle-seconds") + 1] == "-1"
 assert set(cleanup[cleanup.index("--alias") + 1].split(",")) == {"qwen35", "gemma-4-e4b"}
 assert cleanup[cleanup.index("--model") + 1].endswith("/cleanup.gguf")
 assert cleanup[cleanup.index("--mmproj") + 1].endswith("/mmproj.gguf")
-assert cleanup[cleanup.index("--ctx-size") + 1] == "32768"
+slots = int(cleanup[cleanup.index("--parallel") + 1])
+assert slots == 2, "Dictation must be able to run alongside chat"
+assert int(cleanup[cleanup.index("--ctx-size") + 1]) == slots * 32768
 assert cleanup[cleanup.index("--spec-type") + 1] == "draft-mtp"
 assert "--model-draft" not in cleanup
 assert cleanup[cleanup.index("--spec-draft-n-min") + 1] == "0"
