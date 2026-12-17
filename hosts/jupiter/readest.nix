@@ -21,7 +21,7 @@ let
   # 更新がサーバーへ届かない端末でも期限内なら同期を続けられるよう、1 年有効にする。
   accessTokenLifetime = toString (365 * 24 * 60 * 60);
   readestBranch = "shishi";
-  readestRev = "8024bf3a386667b5df7f41461fbc0c089de5e691";
+  readestRev = "1ec6be5f19a4bb03b18d1e9e4213edb66889638c";
   source = builtins.fetchGit {
     url = "https://github.com/shishi/readest.git";
     ref = "refs/heads/${readestBranch}";
@@ -163,7 +163,7 @@ let
     name = "readest";
     services = rec {
       db = {
-        image = "supabase/postgres:17.12.0.006@sha256:1fe65f6411963e7aee04b9bbf4dbec784879cf179e447ca54b040454bb01e6a7";
+        image = "supabase/postgres:17.12.0.009@sha256:284152f16ba3f38a86092f53e7b9b7a42a32d01ef9f1f23d430413a1af3b22a5";
         restart = "unless-stopped";
         volumes = [
           "${source}/docker/volumes/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro"
@@ -270,7 +270,7 @@ let
         ];
       };
       kong = {
-        image = "kong:3.9.5@sha256:68befe568d7fa6b97106cce18c619659529a065c6ae9d7717b77e906bf216e9e";
+        image = "kong:3.9.5@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683";
         restart = "unless-stopped";
         volumes = [ "${source}/docker/volumes/api/kong.yml:/home/kong/temp.yml:ro" ];
         environment = {
@@ -336,7 +336,7 @@ let
         command = [ "postgrest" ];
       };
       storage = {
-        image = "chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f";
+        image = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168";
         restart = "unless-stopped";
         environment = {
           AWS_ACCESS_KEY_ID = env "S3_ACCESS_KEY_ID";
@@ -404,7 +404,7 @@ let
         };
       };
       proxy = {
-        image = "nginx:1.31-alpine@sha256:15306c4d74667b1bc983f3683fd35331b2eceb1325c860df6905b568b3a0ebbb";
+        image = "nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8";
         restart = "unless-stopped";
         ports = [ "127.0.0.1:3080:80" ];
         volumes = [
