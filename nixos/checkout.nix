@@ -41,7 +41,7 @@ let
       trap 'rm -rf "$tmp"' EXIT
       git clone ${lib.escapeShellArg url} "$tmp/repo"
       rmdir "$dir" 2>/dev/null || true
-      mv "$tmp/repo" "$dir"
+      mv -T "$tmp/repo" "$dir"
     '';
   };
 in

@@ -1,8 +1,10 @@
 # 新しいマシンの初期設営を 1 コマンドに畳む:
 #   nix run github:shishi/nix-config#bootstrap
 #
-# 順序は clone(無認証 HTTPS)→ dotfiles setup → nix 適用 → SSH 鍵の案内。
-# nix-config / dotfiles は public repo のため、SSH 鍵が無い段階から完走できる。
+# nix-config の checkout は nix-config-checkout.service が起動時に clone 済みである
+# ことが前提。bootstrap の責務は dotfiles の clone と setup、nix 適用、SSH 鍵の案内だけ。
+# 順序は dotfiles clone(無認証 HTTPS)→ dotfiles setup → nix 適用 → SSH 鍵の案内。
+# dotfiles は public repo のため、SSH 鍵が無い段階から完走できる。
 # 鍵が要るのは push と private repo(agent-memory)だけなので、最後に状態を
 # 確認して案内を出すに留める。全手順は再実行して安全(冪等)。
 #
@@ -40,8 +42,13 @@ clone_if_absent() {
   git clone "$url" "$dir"
 }
 
-echo "bootstrap: [1/4] repos を clone(公開 repo・無認証 HTTPS)"
-clone_if_absent https://github.com/shishi/nix-config.git "$NIX_CONFIG_DIR" flake.nix
+if [ ! -e "$NIX_CONFIG_DIR/flake.nix" ]; then
+  echo "bootstrap: $NIX_CONFIG_DIR に flake.nix が無い。nix-config の clone は nix-config-checkout.service が行う" >&2
+  echo "bootstrap: systemctl status nix-config-checkout で完了を確認し、完了後に再実行すること" >&2
+  exit 1
+fi
+
+echo "bootstrap: [1/4] dotfiles を clone(公開 repo・無認証 HTTPS)"
 clone_if_absent https://github.com/shishi/dotfiles.git "$DOTFILES_DIR" setup.sh
 
 echo "bootstrap: [2/4] dotfiles setup"
