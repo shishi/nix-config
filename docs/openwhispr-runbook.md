@@ -2,14 +2,15 @@
 
 Windows の OpenWhispr から、専用 Tailscale Service 経由で文字起こしと整形を利用します。
 録音・ホットキー・貼り付けはクライアントが担当します。
-推論ホストは起動時に文字起こし用の Whisper Large v3 Q5_0 と、整形と質問応答を兼ねる Qwen3.5-9B を読み込みます。どちらもアイドル時にメモリーから解放しません。
+推論ホストは起動時に文字起こし用の Whisper Large v3 Q5_0 と、整形と質問応答を兼ねる Qwen3.5-9B の Heretic 版を読み込みます。どちらもアイドル時にメモリーから解放しません。
 Qwen は思考モードを既定で無効にしています。内蔵の MTP ヘッドが最大 6 トークンを下書きし、本体がまとめて検証します。
 
 ## 適用前の確認
 
 モデルの取得元と SHA-256 は `hosts/jupiter/openwhispr.nix` で宣言します。
 文字起こしを Self-Hosted に切り替える前に、Windows で選択中の Whisper ファイルが宣言と同じ SHA-256 であることを確認してください。
-整形には [Unsloth の Qwen3.5-9B-MTP-GGUF](https://huggingface.co/unsloth/Qwen3.5-9B-MTP-GGUF) の Q4_K_M 版と、同じ配布元の画像用 `mmproj-BF16.gguf` を使います。
+整形には [DavidAU の The Defiant Fable](https://huggingface.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF) の `MTP-Q4_K_M.gguf` で終わるファイルと、同じ配布元の BF16 画像プロジェクターを使います。
+このモデルは Qwen3.5-9B を追加学習し、Heretic で回答の拒否を減らした派生版です。質問によっては回答を拒否することがあります。
 MTP ヘッドはモデル本体に含まれます。別の下書き用ファイルは不要です。
 モデルと画像プロジェクターの版は固定し、自動更新の対象から外しています。
 推論エンジンは通常の Nixpkgs 更新に従います。

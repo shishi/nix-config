@@ -14,13 +14,13 @@ let
     }
     {
       name = "cleanup.gguf";
-      url = "https://huggingface.co/unsloth/Qwen3.5-9B-MTP-GGUF/resolve/9716a636ee4bddc3fed678220b7a33dd2a4160ae/Qwen3.5-9B-Q4_K_M.gguf";
-      sha256 = "e8dd94817e95d6c0939102049d068418269978377b13616c4726235e232841fe";
+      url = "https://huggingface.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF/resolve/44338b9e1de418f4b7452a8289159d6ae48774cb/Qwen3.5-9B-The-Defiant-Fable-Uncnr-Heretic-NEO-MAX-MTP-Q4_K_M.gguf";
+      sha256 = "d7eb4fac9389d53fa576f64a6ff53e914a00bc7705dc354d1065887565147320";
     }
     {
       name = "mmproj.gguf";
-      url = "https://huggingface.co/unsloth/Qwen3.5-9B-MTP-GGUF/resolve/9716a636ee4bddc3fed678220b7a33dd2a4160ae/mmproj-BF16.gguf";
-      sha256 = "73c90471c349fec797f3969b59249259318ee3fa855a684da7ef35a46f063a9e";
+      url = "https://huggingface.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF/resolve/44338b9e1de418f4b7452a8289159d6ae48774cb/mmproj-BF16.gguf";
+      sha256 = "853698ce7aa6c7ba732478bad280240969ddf7b0fcbf93900046f63903a83383";
     }
   ];
   generation = builtins.hashString "sha256" (builtins.toJSON models);
@@ -153,7 +153,7 @@ in
       };
     };
     openwhispr-cleanup = lib.recursiveUpdate inference {
-      description = "OpenWhispr cleanup and chat with Qwen3.5 9B";
+      description = "OpenWhispr cleanup and chat with Qwen3.5 9B Heretic";
       serviceConfig = {
         ExecStart =
           "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias qwen35,gemma-4-e4b --parallel 1 --ctx-size 32768 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 6 -fa on --jinja --chat-template-kwargs "
