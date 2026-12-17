@@ -42,9 +42,9 @@ clone_if_absent() {
   git clone "$url" "$dir"
 }
 
-if [ ! -e "$NIX_CONFIG_DIR/flake.nix" ]; then
-  echo "bootstrap: $NIX_CONFIG_DIR に flake.nix が無い。nix-config の clone は nix-config-checkout.service が行う" >&2
-  echo "bootstrap: systemctl status nix-config-checkout で完了を確認し、完了後に再実行すること" >&2
+if [ ! -e "$NIX_CONFIG_DIR/.git" ] || [ ! -e "$NIX_CONFIG_DIR/flake.nix" ]; then
+  echo "bootstrap: $NIX_CONFIG_DIR に .git または flake.nix がありません。" >&2
+  echo "bootstrap: systemctl status nix-config-checkout で状態を確認し、clone の完了後に再実行してください。" >&2
   exit 1
 fi
 
