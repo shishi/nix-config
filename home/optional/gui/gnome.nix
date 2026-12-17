@@ -7,7 +7,6 @@
 {
   config = lib.mkIf (config.my.desktopSession == "gnome") {
     home.packages = with pkgs; [
-      gnome-screenshot
       gnomeExtensions.clipboard-indicator
       guake
       dconf2nix
@@ -27,7 +26,6 @@
           "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0/"
           "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom1/"
         ];
-        # ターミナル起動は wezterm
         "org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom0" = {
           binding = "<Control><Alt>t";
           command = "wezterm";
