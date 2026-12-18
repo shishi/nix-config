@@ -1034,6 +1034,17 @@
               "ecdh-sha2-nistp521"
               "ecdh-sha2-nistp384"
             ];
+            expectedSignatures = "ssh-mldsa44-ed25519,rsa-sha2-512,rsa-sha2-256";
+            dnsSsh = self.nixosConfigurations.dns-osaka-1.config.services.openssh.settings;
+            checkSshAlgorithms = host: settings: ''
+              check ${host}.openssh.KexAlgorithms "${lib.concatStringsSep "," settings.KexAlgorithms}" "${expectedKex}"
+              check ${host}.openssh.HostKeyAlgorithms "${
+                settings.HostKeyAlgorithms or "missing"
+              }" "${expectedSignatures}"
+              check ${host}.openssh.PubkeyAcceptedAlgorithms "${
+                settings.PubkeyAcceptedAlgorithms or "missing"
+              }" "${expectedSignatures}"
+            '';
             initrdSshdConfig = cfg.boot.initrd.systemd.contents."/etc/ssh/sshd_config".text;
             initrdKeyPrefix = ''command="systemctl default" '';
             initrdKeys = cfg.boot.initrd.network.ssh.authorizedKeys;
@@ -1058,11 +1069,13 @@
             check kernel.sysctl.arp_announce.default "${
               toString (cfg.boot.kernel.sysctl."net.ipv4.conf.default.arp_announce" or "missing")
             }" "2"
+            ${checkSshAlgorithms "jupiter" cfg.services.openssh.settings}
+            ${checkSshAlgorithms "dns-osaka-1" dnsSsh}
+            check dns-osaka-1.openssh.PermitRootLogin "${dnsSsh.PermitRootLogin}" "no"
             # 復旧経路。initrd.network.enable が無いと ssh.enable は no-op になる。
             check initrd.network.enable "${if cfg.boot.initrd.network.enable then "true" else "false"}" "true"
             check initrd.ssh.enable "${if cfg.boot.initrd.network.ssh.enable then "true" else "false"}" "true"
             check initrd.ssh.port "${toString cfg.boot.initrd.network.ssh.port}" "2222"
-            check openssh.KexAlgorithms "${lib.concatStringsSep "," cfg.services.openssh.settings.KexAlgorithms}" "${expectedKex}"
             check initrd.ssh.KexAlgorithms \
               "$(grep -i '^[[:space:]]*KexAlgorithms[[:space:]=]' <<< ${lib.escapeShellArg initrdSshdConfig})" \
               "KexAlgorithms ${expectedKex}"

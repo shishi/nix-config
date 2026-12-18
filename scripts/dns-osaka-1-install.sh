@@ -54,17 +54,30 @@ cd "$repo_root"
 target_ip=129.225.177.221
 known_hosts=${SSH_KNOWN_HOSTS_FILE:-$HOME/.ssh/known_hosts}
 
-# host key の登録(未登録時のみ)。instance 作成時に登録した自分の公開鍵が
-# サーバーの authorized_keys にあることを機械照合してから記録する。
-# 照合が通らなければ何も記録せず停止する。以降の全接続はこの記録と照合される。
+# NixOS の sshd は Ed25519 単独では署名しないため、Ubuntu から引き継ぐ RSA ホスト鍵を登録します。
 ensure_host_key() {
-  ssh-keygen -F "$target_ip" -f "$known_hosts" >/dev/null 2>&1 && return 0
-  [ -f "$HOME/.ssh/id_rsa.pub" ] || die "公開鍵が無い: $HOME/.ssh/id_rsa.pub"
-  ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no "ubuntu@$target_ip" \
-    'cat ~/.ssh/authorized_keys' | ssh-keygen -lf /dev/stdin | \
-    grep -qF "$(ssh-keygen -lf "$HOME/.ssh/id_rsa.pub" | awk '{print $2}')" || \
-    die '対象ホストの authorized_keys に自分の公開鍵を確認できない。~/.ssh/id_rsa が instance 作成時に登録した鍵と同じマシンで実行しているか確認すること。鍵が正しいのに失敗する場合は経路が本物のサーバーに繋がっていない可能性があるため続行しないこと'
-  ssh-keyscan -t ed25519 "$target_ip" >>"$known_hosts" || die 'host key を取得できない'
+  local known_keys='' entry host key_type key_data
+  if [ -f "$known_hosts" ]; then
+    known_keys=$(ssh-keygen -F "$target_ip" -f "$known_hosts") || \
+      [ "$?" -eq 1 ] || die "ホスト鍵を検索できない。$known_hosts を確認すること"
+  fi
+  if [ -n "$known_keys" ]; then
+    awk '$2 == "ssh-rsa" { found = 1 } END { exit !found }' <<<"$known_keys" && return 0
+    entry=$(ssh -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts" "ubuntu@$target_ip" \
+      'cat /etc/ssh/ssh_host_rsa_key.pub') || die 'RSA ホスト公開鍵を取得できない。登録済みのホスト鍵と SSH 接続を確認すること'
+    entry="$target_ip $entry"
+  else
+    [ -f "$HOME/.ssh/id_rsa.pub" ] || die "公開鍵が無い: $HOME/.ssh/id_rsa.pub"
+    ssh -o UserKnownHostsFile=/dev/null -o StrictHostKeyChecking=no "ubuntu@$target_ip" \
+      'cat ~/.ssh/authorized_keys' | ssh-keygen -lf /dev/stdin | \
+      grep -qF "$(ssh-keygen -lf "$HOME/.ssh/id_rsa.pub" | awk '{print $2}')" || \
+      die '対象ホストの authorized_keys に自分の公開鍵を確認できない。~/.ssh/id_rsa が instance 作成時に登録した鍵と同じマシンで実行しているか確認すること。鍵が正しいのに失敗する場合は経路が本物のサーバーに繋がっていない可能性があるため続行しないこと'
+    entry=$(ssh-keyscan -t rsa "$target_ip") || die 'RSA ホスト公開鍵を取得できない。SSH 接続を確認すること'
+  fi
+  read -r host key_type key_data _ <<<"$entry"
+  [ "$host" = "$target_ip" ] && [ "$key_type" = ssh-rsa ] && [ -n "$key_data" ] || \
+    die '対象ホストの RSA ホスト公開鍵が空または不正。サーバーの公開鍵を確認すること'
+  printf '%s %s %s\n' "$host" "$key_type" "$key_data" >>"$known_hosts"
 }
 
 nixos_anywhere_arguments=(

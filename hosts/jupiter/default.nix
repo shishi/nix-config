@@ -358,21 +358,6 @@ in
 
   # 自宅サーバー運用: SSH 常時 + Docker(unix socket のみ)
   services.openssh.enable = true;
-
-  # NSA 勧告 PP-26-4956 を踏まえ、X25519 と Ed25519 はハイブリッド方式に限ります。
-  # Claude Desktop が diffie-hellman-* を非推奨としているため、耐量子鍵交換に
-  # 対応しないクライアント向けに P-521 と P-384 の ECDH を許可します。
-  services.openssh.settings = {
-    KexAlgorithms = [
-      "mlkem768x25519-sha256"
-      "sntrup761x25519-sha512"
-      "sntrup761x25519-sha512@openssh.com"
-      "ecdh-sha2-nistp521"
-      "ecdh-sha2-nistp384"
-    ];
-    HostKeyAlgorithms = "ssh-mldsa44-ed25519,rsa-sha2-512,rsa-sha2-256";
-    PubkeyAcceptedAlgorithms = "ssh-mldsa44-ed25519,rsa-sha2-512,rsa-sha2-256";
-  };
   virtualisation.docker.enable = true;
 
   # Google Play 付き Android Emulator。

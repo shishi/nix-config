@@ -512,9 +512,19 @@ set -euo pipefail
 printf 'ssh %s\n' "$*" >>"${FAKE_ARGS_LOG:?}"
 case "$*" in
   *'ssh-keygen -lf'*) printf '256 SHA256:fake-fingerprint root@installer (ED25519)\n' ;;
+  *'cat ~/.ssh/authorized_keys') cat "$HOME/.ssh/authorized_keys" ;;
+  *'cat /etc/ssh/ssh_host_rsa_key.pub') cat "$HOME/.ssh/ssh_host_rsa_key.pub" ;;
 esac
 EOF
   chmod 700 "$work/fake-bin/ssh"
+
+  printf '#!%s\n' "$test_bash" >"$work/fake-bin/ssh-keyscan"
+  cat >>"$work/fake-bin/ssh-keyscan" <<'EOF'
+set -euo pipefail
+printf 'ssh-keyscan %s\n' "$*" >>"${FAKE_ARGS_LOG:?}"
+cat "$HOME/.ssh/keyscan"
+EOF
+  chmod 700 "$work/fake-bin/ssh-keyscan"
 
   printf '#!%s\n' "$test_bash" >"$work/fake-bin/ssh-copy-id"
   cat >>"$work/fake-bin/ssh-copy-id" <<'EOF'
@@ -1596,6 +1606,31 @@ test_dns_install_delivers_host_key_with_verified_host_identity() {
   assert_extra_files_cleaned_up
 }
 
+test_dns_install_registers_rsa_host_key() {
+  local ip=129.225.177.221 ssh_dir="$test_home/.ssh" known_hosts="$test_home/.ssh/known_hosts"
+  reset_wrapper_fixture
+  prepare_dns_fixture
+  ssh-keygen -q -t rsa -b 2048 -N '' -f "$ssh_dir/ssh_host_rsa_key"
+  cp "$ssh_dir/id_rsa.pub" "$ssh_dir/authorized_keys"
+  printf '%s %s\n' "$ip" "$(cut -d' ' -f1,2 "$ssh_dir/ssh_host_rsa_key.pub")" >"$ssh_dir/keyscan"
+
+  rm "$known_hosts"
+  run_dns_wrapper || fail "dns wrapper failed to register the first host key"
+  assert_args_order '^ssh .*cat ~/.ssh/authorized_keys$' "^ssh-keyscan -t rsa $ip$"
+  cmp "$ssh_dir/keyscan" "$known_hosts" || fail "dns wrapper did not record the scanned RSA key"
+
+  run_dns_wrapper || fail "dns wrapper rejected the registered RSA key"
+  cmp "$ssh_dir/keyscan" "$known_hosts" || fail "dns wrapper changed an existing RSA registration"
+
+  ssh-keygen -q -t ed25519 -N '' -f "$ssh_dir/ssh_host_ed25519_key"
+  printf '%s %s\n' "$ip" "$(cat "$ssh_dir/ssh_host_ed25519_key.pub")" >"$known_hosts"
+  cat "$known_hosts" "$ssh_dir/keyscan" >"$work/expected-known-hosts"
+  run_dns_wrapper || fail "dns wrapper failed to add RSA alongside Ed25519"
+  cmp "$work/expected-known-hosts" "$known_hosts" || fail "dns wrapper did not preserve Ed25519 and add RSA"
+  assert_args_contain "ssh -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$known_hosts ubuntu@$ip cat /etc/ssh/ssh_host_rsa_key.pub"
+  ! rg -q '^(ssh-keyscan |ssh .*StrictHostKeyChecking=no)' "$work/fake.args" || fail "dns wrapper bypassed host verification"
+}
+
 test_dns_install_rejects_bad_preconditions() {
   reset_wrapper_fixture
   prepare_dns_fixture
@@ -1639,6 +1674,7 @@ if [ "$suite" = wrapper ]; then
   test_untracked_ciphertext_is_rejected
   test_child_status_and_cleanup_are_preserved
   test_dns_install_delivers_host_key_with_verified_host_identity
+  test_dns_install_registers_rsa_host_key
   test_dns_install_rejects_bad_preconditions
   echo "secrets wrapper tests: PASS"
   exit 0

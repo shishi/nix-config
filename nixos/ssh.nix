@@ -4,6 +4,20 @@
   services.openssh.settings = {
     PasswordAuthentication = false;
     KbdInteractiveAuthentication = false;
+
+    # NSA 勧告 PP-26-4956 を踏まえ、本体の sshd では X25519 と Ed25519 の単独使用を認めません。
+    # 耐量子ハイブリッド方式を優先する方針です。鍵交換の優先順位はクライアントが決めます。
+    # 耐量子鍵交換に対応しないクライアント向けに P-521 と P-384 の ECDH も許可します。
+    KexAlgorithms = [
+      "mlkem768x25519-sha256"
+      "sntrup761x25519-sha512"
+      "sntrup761x25519-sha512@openssh.com"
+      "ecdh-sha2-nistp521"
+      "ecdh-sha2-nistp384"
+    ];
+    # ユーザー鍵は RSA 4096 ビットに移行済みです。RSA 署名には SHA-2 のみを許可します。
+    HostKeyAlgorithms = "ssh-mldsa44-ed25519,rsa-sha2-512,rsa-sha2-256";
+    PubkeyAcceptedAlgorithms = "ssh-mldsa44-ed25519,rsa-sha2-512,rsa-sha2-256";
   };
 
   # 初回の SSH 接続でも未確認の鍵を受け入れず、対話なしで検証する。
