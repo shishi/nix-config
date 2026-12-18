@@ -1027,6 +1027,14 @@
             cfg = self.nixosConfigurations.jupiter.config;
             b = if cfg.boot.lanzaboote.enable then "true" else "false";
             sdb = if cfg.boot.loader.systemd-boot.enable then "true" else "false";
+            expectedKex = lib.concatStringsSep "," [
+              "mlkem768x25519-sha256"
+              "sntrup761x25519-sha512"
+              "sntrup761x25519-sha512@openssh.com"
+              "ecdh-sha2-nistp521"
+              "ecdh-sha2-nistp384"
+            ];
+            initrdSshdConfig = cfg.boot.initrd.systemd.contents."/etc/ssh/sshd_config".text;
             initrdKeyPrefix = ''command="systemctl default" '';
             initrdKeys = cfg.boot.initrd.network.ssh.authorizedKeys;
             bodyKeys = cfg.users.users.shishi.openssh.authorizedKeys.keys;
@@ -1054,6 +1062,10 @@
             check initrd.network.enable "${if cfg.boot.initrd.network.enable then "true" else "false"}" "true"
             check initrd.ssh.enable "${if cfg.boot.initrd.network.ssh.enable then "true" else "false"}" "true"
             check initrd.ssh.port "${toString cfg.boot.initrd.network.ssh.port}" "2222"
+            check openssh.KexAlgorithms "${lib.concatStringsSep "," cfg.services.openssh.settings.KexAlgorithms}" "${expectedKex}"
+            check initrd.ssh.KexAlgorithms \
+              "$(grep -i '^[[:space:]]*KexAlgorithms[[:space:]=]' <<< ${lib.escapeShellArg initrdSshdConfig})" \
+              "KexAlgorithms ${expectedKex}"
             # 実機のドライバーに加え、復旧手順を VM で試すために e1000 が必要。
             check initrd.availableKernelModules.e1000 "${
               if builtins.elem "e1000" cfg.boot.initrd.availableKernelModules then "present" else "missing"
