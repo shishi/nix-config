@@ -29,10 +29,17 @@ Public IP `129.225.177.221`）である。`nixos-anywhere` は `/dev/sda` を全
    - Always Free のボリュームバックアップ枠は 5 個。Bronze/Silver/Gold の
      バックアップポリシーは世代数が 5 個を超えるため割り当てない。
      手動 1 個だけ作り、[バックアップ削除条件](#バックアップ削除条件)を満たしたら削除する
-2. SSH host key の登録は `dns-osaka-1-install` が自動で行う(登録済みなら何もしない)。
-   instance 作成時に登録した自分の公開鍵がサーバーの `authorized_keys` にあることを
-   機械照合してから記録し、照合が通らなければ何も記録せず停止する。
-   以降の全接続(インストール本体を含む)はこの記録と照合され、不一致なら拒否される。
+2. SSH ホスト鍵の登録は `dns-osaka-1-install` が自動で行う。処理は `known_hosts` の登録状況で次の 3 通りに分かれる。
+   - 対象ホストの RSA ホスト鍵が登録済みなら何もしない。
+   - 対象ホストのホスト鍵が 1 件も登録されていなければ、インスタンス作成時に登録した公開鍵(`~/.ssh/id_rsa.pub`)が
+     サーバーの `authorized_keys` にあることを機械照合してから RSA ホスト鍵を記録する。
+     照合が通らなければ何も記録せず停止する。
+   - `Ed25519` など別種のホスト鍵だけが登録済みなら、登録済みのホスト鍵で厳格に検証した SSH 接続
+     (`StrictHostKeyChecking=yes`)から RSA ホスト鍵を取得して追記する。
+
+   以降の `nixos-anywhere` 本体の接続はこの記録と厳格に照合され、不一致なら拒否される。
+   未登録時の `authorized_keys` 照合と `ssh-keyscan` による初回のホスト公開鍵の取得は、どちらもホスト鍵を記録する前の処理である。
+   このため登録済みホスト鍵による厳格な照合の対象外である。
 3. `tailscale-config` の `tag:dns` 追加を適用し、Tailscale で `auth_keys` scope と
    `tag:dns` を持つ、このホスト専用 OAuth client を作る。
 4. FreshRSS の Google Reader API を有効にし、API password を発行する。
@@ -65,10 +72,15 @@ git commit
 nix run .#dns-osaka-1-install
 ```
 
-ラッパーは `StrictHostKeyChecking=yes` を強制する。固定しているkexecイメージはUbuntuの
-SSH host keyをNixOSインストーラへ引き継ぎ、さらに完成後のNixOSへ同じkeyをコピーするため、
-全工程を登録済みのkeyで検証する。管理用 age 鍵でホスト専用 age 鍵を tmpfs に復号し、
-インストール先の
+ラッパーはホスト鍵の登録後、`nixos-anywhere` が行う対象ホストへの接続に `StrictHostKeyChecking=yes` を強制する。引き継ぐホスト鍵は OCI が管理する鍵ではなく、
+Ubuntu イメージの初回起動時に VPS 内の OpenSSH が生成したサーバー固有の鍵である。
+通常稼働時のホスト秘密鍵は VPS の `/etc/ssh/` に置かれ、導入前に作る Boot Volume Backup を削除するまでは
+そのバックアップにも含まれる。クライアントの `known_hosts` に記録するのはホスト公開鍵である。
+`nixos-anywhere` が使う kexec イメージは Ubuntu の SSH ホスト鍵を NixOS インストーラーへ引き継ぎ、
+`nixos-anywhere --copy-host-keys` が完成後の NixOS の `/etc/ssh/` へ同じホスト鍵をコピーするため、
+`nixos-anywhere` の全工程を登録済みのホスト鍵で検証する。NixOS の `sshd-keygen` は引き継いだ空でない鍵ファイルを上書きせず、
+未生成の鍵種別だけを作成する。
+管理用 age 鍵でホスト専用 age 鍵を tmpfs に復号し、インストール先の
 `/var/lib/sops-nix/dns-osaka-1-age-key.txt` へ配送する。FreshRSS と Tailscale の秘密値は
 ホスト上で sops-nix が `/run/secrets` へ復号する。
 
