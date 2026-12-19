@@ -666,10 +666,9 @@ in
       ];
       my.desktopSession = desktop;
       my.skk.enable = true;
-      programs.opencode = {
-        enable = true;
-        settings.model = "opencode/muse-ember-1.1-free";
-      };
+      # 設定は dotfiles の setup.sh が ~/.config/opencode へリンクする。
+      # ここで settings を宣言すると opencode.json が衝突し、switch が止まる。
+      programs.opencode.enable = true;
       # Antigravity の PreToolUse で高リスクの操作だけを判定役へ回す。
       # 判定役は既存の permission-judge と同じ claude -p (sonnet)。
       # openai-http へ切り替えるときは openwhispr の llama-server (127.0.0.1:8179) を使う。
