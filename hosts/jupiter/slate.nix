@@ -1,6 +1,5 @@
 {
   config,
-  inputs,
   lib,
   pkgs,
   ...
@@ -14,7 +13,7 @@ let
   buildReady = "${serverDirectory}/.slate-build-ready";
   mainOrigin = "https://slate.cougar-hydra.ts.net";
   runOrigin = "https://slate-run.cougar-hydra.ts.net";
-  slateRuntime = inputs.slate.packages.${pkgs.stdenv.hostPlatform.system}.runtime;
+  slateRuntime = "/var/lib/slate-build/runtime";
   runtimeService = {
     Type = "exec";
     WorkingDirectory = "/";
@@ -75,11 +74,14 @@ in
       "slate.service"
       "slate-run.service"
     ];
-    path = [ slateRuntime ];
+    path = [ config.nix.package ];
+    environment.XDG_CACHE_HOME = "/var/cache/slate-build";
     environment.BUN_INSTALL_CACHE_DIR = "/var/cache/slate-build";
     script = ''
       mkdir -p apps/server/dist
       rm -f ${lib.escapeShellArg buildReady}
+      nix build --no-update-lock-file --out-link ${slateRuntime} .#runtime
+      export PATH="${slateRuntime}/bin:$PATH"
       bun install --frozen-lockfile
       bun run build
       touch ${lib.escapeShellArg buildReady}
@@ -91,6 +93,7 @@ in
       WorkingDirectory = sourceDirectory;
       TimeoutStartSec = "15min";
       CacheDirectory = "slate-build";
+      StateDirectory = "slate-build";
       UMask = "0022";
       NoNewPrivileges = true;
       PrivateTmp = true;
@@ -115,7 +118,10 @@ in
     ];
     unitConfig = {
       StartLimitIntervalSec = 0;
-      ConditionPathExists = buildReady;
+      ConditionPathExists = [
+        buildReady
+        "${slateRuntime}/bin/bun"
+      ];
     };
     path = [
       slateRuntime
@@ -159,7 +165,10 @@ in
     wantedBy = [ "multi-user.target" ];
     unitConfig = {
       StartLimitIntervalSec = 0;
-      ConditionPathExists = buildReady;
+      ConditionPathExists = [
+        buildReady
+        "${slateRuntime}/bin/bun"
+      ];
     };
     path = [
       slateRuntime

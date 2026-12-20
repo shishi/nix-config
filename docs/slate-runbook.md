@@ -17,15 +17,10 @@ Vault は書き込み可能な保存先、state は Vault 外のローカルデ�
 | `slate-update` | ビルド成功後に Main と Run を起動し、HTTP の準備完了を待ちます |
 
 Slate は作業ツリーの `apps/server/dist` と `apps/web/dist` を直接使います。
-ビルドと Main・Run は、`slate` 入力の `packages.<system>.runtime` に含まれる Bun と coreutils を使います。
-ホストの Node.js は不要です。作業ツリーの更新だけでは実行環境は変わりません。
-Bun と coreutils を更新する場合は、Slate の `flake.lock` を更新して push します。
-その後、このリポジトリーのルートで `<構成名>` を適用先の flake 構成名へ置き換えて実行します。
-
-```sh
-nix flake update slate
-sudo nixos-rebuild switch --flake '.#<構成名>'
-```
+`sudo slate-update` は同じ作業ツリーで `nix build .#runtime` を実行し、ビルドと Main・Run に同じ Bun と coreutils を使います。
+実行環境へのリンクは `/var/lib/slate-build/runtime` に残るので、再起動後も同じ版を使えます。
+Slate の `flake.nix` や `flake.lock` を変更した場合も、GitHub への push や NixOS 構成の再適用は不要です。
+依存を変えるときは、先に Slate 側で `flake.lock` を更新してください。ビルドサービスは lockfile を変更しません。
 
 ## 初回の導入
 
@@ -67,15 +62,9 @@ sudo slate-update
 ビルドエラーを修正して `sudo slate-update` を再実行してください。
 稼働中の配信ファイルを置き換えないよう、更新には `bun run build` の直接実行を使いません。
 
-切り戻しはソースと lockfile を戻し、同じコマンドで再ビルドします。
-実行環境も戻す場合は、以前の `slate` 入力を固定したこのリポジトリーのコミットを別の作業ツリーに展開します。再ビルドの前にその構成を適用します。ホスト全体がその時点の構成に戻るため、ほかのサービスへの影響も確認してください。
-
-```sh
-git worktree add --detach ../slate-rollback '<構成のコミット>'
-cd ../slate-rollback
-sudo nixos-rebuild dry-activate --flake '.#<構成名>'
-sudo nixos-rebuild switch --flake '.#<構成名>'
-```
+切り戻すときは、別の作業ツリーで戻す版の `nix build --no-link --no-update-lock-file .#runtime` が成功することを先に確認します。
+`runtime` がない旧版には、このサービス定義のまま切り戻せません。対応する版を選んでから、稼働元のソースと lockfile を戻して `sudo slate-update` を実行してください。
+実行環境も戻す場合は、Slate の `flake.nix` と `flake.lock` も同じ版に戻してから実行してください。
 
 Vault、SQLite、履歴、ごみ箱は巻き戻しません。
 戻すアプリが現在のデータ形式を扱えることが条件です。
