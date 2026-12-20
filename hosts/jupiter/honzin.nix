@@ -86,6 +86,11 @@ in
         if curl --fail --silent --max-time 1 http://127.0.0.1:${port}/api/health >/dev/null; then
           exit 0
         fi
+        # 本体が終わっても systemd はこの待ちが終わるまで起動中のままでやり直さないので、残りを待たずに失敗で終わる。
+        if ! kill -0 "$MAINPID" 2>/dev/null; then
+          echo "honzin exited before becoming ready" >&2
+          exit 1
+        fi
         sleep 1
       done
       echo "honzin did not become ready: http://127.0.0.1:${port}/api/health" >&2
