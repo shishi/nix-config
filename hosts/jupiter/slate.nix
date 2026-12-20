@@ -14,7 +14,6 @@ let
   buildReady = "${serverDirectory}/.slate-build-ready";
   mainOrigin = "https://slate.cougar-hydra.ts.net";
   runOrigin = "https://slate-run.cougar-hydra.ts.net";
-  runtime = inputs.nixpkgs-slate.legacyPackages.${pkgs.stdenv.hostPlatform.system};
   slateRuntime = inputs.slate.packages.${pkgs.stdenv.hostPlatform.system}.runtime;
   runtimeService = {
     Type = "exec";
@@ -76,10 +75,7 @@ in
       "slate.service"
       "slate-run.service"
     ];
-    path = [
-      slateRuntime
-      runtime.nodejs
-    ];
+    path = [ slateRuntime ];
     environment.BUN_INSTALL_CACHE_DIR = "/var/cache/slate-build";
     script = ''
       mkdir -p apps/server/dist
@@ -166,7 +162,7 @@ in
       ConditionPathExists = buildReady;
     };
     path = [
-      pkgs.coreutils
+      slateRuntime
       pkgs.curl
     ];
     environment = {

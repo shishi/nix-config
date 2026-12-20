@@ -17,9 +17,8 @@ Vault は書き込み可能な保存先、state は Vault 外のローカルデ�
 | `slate-update` | ビルド成功後に Main と Run を起動し、HTTP の準備完了を待ちます |
 
 Slate は作業ツリーの `apps/server/dist` と `apps/web/dist` を直接使います。
-Nix は Bun、Node.js、coreutils と systemd の実行環境を管理します。
-Bun と coreutils の版は Slate の flake の `runtime` が決め、`slate` input から使います。
-Node.js は `nixpkgs-slate` input から使います。
+ビルドと Main・Run は、`slate` 入力の `packages.<system>.runtime` に含まれる Bun と coreutils を使います。
+ホストの Node.js は不要です。作業ツリーの更新だけでは実行環境は変わりません。
 Bun と coreutils を更新する場合は、Slate の `flake.lock` を更新して push します。
 その後、このリポジトリーのルートで `<構成名>` を適用先の flake 構成名へ置き換えて実行します。
 
@@ -69,10 +68,12 @@ sudo slate-update
 稼働中の配信ファイルを置き換えないよう、更新には `bun run build` の直接実行を使いません。
 
 切り戻しはソースと lockfile を戻し、同じコマンドで再ビルドします。
-Bun と coreutils の版も戻すときは、再ビルドの前に、`runtime` を定義した Slate の commit を指定して構成を適用します。
+実行環境も戻す場合は、以前の `slate` 入力を固定したこのリポジトリーのコミットを別の作業ツリーに展開します。再ビルドの前にその構成を適用します。ホスト全体がその時点の構成に戻るため、ほかのサービスへの影響も確認してください。
 
 ```sh
-nix flake lock --override-input slate 'github:shishi/slate/<戻す commit>'
+git worktree add --detach ../slate-rollback '<構成のコミット>'
+cd ../slate-rollback
+sudo nixos-rebuild dry-activate --flake '.#<構成名>'
 sudo nixos-rebuild switch --flake '.#<構成名>'
 ```
 
@@ -102,4 +103,4 @@ sudo systemctl restart slate.service
 ```
 
 バックアップ・復元と `.slate-tmp-*` の扱いは
-[Slate のサーバー運用ガイド](https://github.com/shishi/slate/blob/main/docs/server-operations.md)を参照してください。
+[Slate のサーバー運用ガイド](https://github.com/shishi/slate/blob/master/docs/server-operations.ja.md)を参照してください。
