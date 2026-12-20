@@ -18,7 +18,15 @@ Vault は書き込み可能な保存先、state は Vault 外のローカルデ�
 
 Slate は作業ツリーの `apps/server/dist` と `apps/web/dist` を直接使います。
 Nix は Bun、Node.js、coreutils と systemd の実行環境を管理します。
-実行ツールを更新する場合は、`nixpkgs-slate` input と Slate の `flake.lock` を合わせて検証します。
+Bun と coreutils の版は Slate の flake の `runtime` が決め、`slate` input から使います。
+Node.js は `nixpkgs-slate` input から使います。
+Bun と coreutils を更新する場合は、Slate の `flake.lock` を更新して push します。
+その後、このリポジトリーのルートで `<構成名>` を適用先の flake 構成名へ置き換えて実行します。
+
+```sh
+nix flake update slate
+sudo nixos-rebuild switch --flake '.#<構成名>'
+```
 
 ## 初回の導入
 
@@ -61,6 +69,13 @@ sudo slate-update
 稼働中の配信ファイルを置き換えないよう、更新には `bun run build` の直接実行を使いません。
 
 切り戻しはソースと lockfile を戻し、同じコマンドで再ビルドします。
+Bun と coreutils の版も戻すときは、再ビルドの前に、`runtime` を定義した Slate の commit を指定して構成を適用します。
+
+```sh
+nix flake lock --override-input slate 'github:shishi/slate/<戻す commit>'
+sudo nixos-rebuild switch --flake '.#<構成名>'
+```
+
 Vault、SQLite、履歴、ごみ箱は巻き戻しません。
 戻すアプリが現在のデータ形式を扱えることが条件です。
 

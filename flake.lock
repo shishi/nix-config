@@ -539,6 +539,22 @@
         "type": "github"
       }
     },
+    "nixpkgs-browser": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "nixpkgs-lib": {
       "locked": {
         "lastModified": 1795928076,
@@ -638,6 +654,22 @@
         "type": "github"
       }
     },
+    "nixpkgs_5": {
+      "locked": {
+        "lastModified": 1797493581,
+        "narHash": "sha256-HMxPvn+E8xe2pPmMSAfY5wTMsLiTMo8adcwFCTZ0T9A=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "1e69be93f90631933f1b6cb823bc985c152d2575",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
     "plasma-manager": {
       "inputs": {
         "home-manager": [
@@ -702,6 +734,7 @@
         "nixpkgs-slate": "nixpkgs-slate",
         "plasma-manager": "plasma-manager",
         "rust-overlay": "rust-overlay",
+        "slate": "slate",
         "sops-nix": "sops-nix",
         "treefmt-nix": "treefmt-nix_2",
         "yaskkserv2": "yaskkserv2"
@@ -724,6 +757,25 @@
       "original": {
         "owner": "oxalica",
         "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "slate": {
+      "inputs": {
+        "nixpkgs": "nixpkgs_5",
+        "nixpkgs-browser": "nixpkgs-browser"
+      },
+      "locked": {
+        "lastModified": 1797740511,
+        "narHash": "sha256-Tepp5RAdv9LkiRqu0PKcuCZeAQV+sP7o9b6hYmiBHMo=",
+        "owner": "shishi",
+        "repo": "slate",
+        "rev": "5a871d34762bdbe3166cd2ea8c25693e31e60590",
+        "type": "github"
+      },
+      "original": {
+        "owner": "shishi",
+        "repo": "slate",
         "type": "github"
       }
     },

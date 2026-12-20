@@ -15,6 +15,7 @@ let
   mainOrigin = "https://slate.cougar-hydra.ts.net";
   runOrigin = "https://slate-run.cougar-hydra.ts.net";
   runtime = inputs.nixpkgs-slate.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+  slateRuntime = inputs.slate.packages.${pkgs.stdenv.hostPlatform.system}.runtime;
   runtimeService = {
     Type = "exec";
     WorkingDirectory = "/";
@@ -76,8 +77,7 @@ in
       "slate-run.service"
     ];
     path = [
-      runtime.bun
-      runtime.coreutils
+      slateRuntime
       runtime.nodejs
     ];
     environment.BUN_INSTALL_CACHE_DIR = "/var/cache/slate-build";
@@ -122,7 +122,7 @@ in
       ConditionPathExists = buildReady;
     };
     path = [
-      runtime.coreutils
+      slateRuntime
       pkgs.curl
     ];
     environment = {
@@ -142,7 +142,7 @@ in
     serviceConfig = runtimeService // {
       User = "shishi";
       Group = "users";
-      ExecStart = "${runtime.bun}/bin/bun ${serverDirectory}/index.js";
+      ExecStart = "${slateRuntime}/bin/bun ${serverDirectory}/index.js";
       BindReadOnlyPaths = [
         serverDirectory
         webDirectory
@@ -177,7 +177,7 @@ in
     postStart = waitForHttp "http://127.0.0.1:8789/";
     serviceConfig = runtimeService // {
       DynamicUser = true;
-      ExecStart = "${runtime.bun}/bin/bun ${serverDirectory}/html-run-server.js";
+      ExecStart = "${slateRuntime}/bin/bun ${serverDirectory}/html-run-server.js";
       BindReadOnlyPaths = [ serverDirectory ];
       InaccessiblePaths = runtimeService.InaccessiblePaths ++ [ "/mnt" ];
       IPAddressDeny = "any";
