@@ -163,7 +163,7 @@ let
     name = "readest";
     services = rec {
       db = {
-        image = "supabase/postgres:17.12.0.010@sha256:5831b31b5bf0b9f26106b370fd05c3675880eb5278e16776db453ecb8bc99b75";
+        image = "supabase/postgres:17.12.0.012@sha256:407e2a430da86b95e9bd135dc2fab113265a6074d9c64b20e4f098829c98f626";
         restart = "unless-stopped";
         volumes = [
           "${source}/docker/volumes/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro"
