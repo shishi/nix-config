@@ -103,17 +103,22 @@ in
       dns = {
         bind_hosts = [ "0.0.0.0" ];
         port = 53;
-        # どちらもフィルタリング無しの上流(遮断は AdGuard 側の責務)。
+        # 通常は Quad9(9.9.9.9 系。マルウェアのドメインを上流でも遮断する)だけへ
+        # 問い合わせ、Cloudflare は Quad9 が応答しないときだけ使う。
+        upstream_dns = [ "https://dns.quad9.net/dns-query" ];
+        # fallback のホスト名は bootstrap_dns ではなく OS のリゾルバーで解決される
+        # (AdguardTeam/AdGuardHome#7842)。このホストの OS のリゾルバーは Tailscale 経由で
+        # この AdGuard 自身へ戻るため、IP アドレスで指定する。
+        fallback_dns = [ "https://1.1.1.1/dns-query" ];
+        # fallback へ移るまでの待ちはこの値の約 3 倍になる。既定の 10s では
+        # 端末側が先にタイムアウトし、fallback が役に立たない。
+        upstream_timeout = "1s";
         # bootstrap は v4/v6 両方(IPv6 の開通は runbook の IPv6 節)。
-        upstream_dns = [
-          "https://cloudflare-dns.com/dns-query"
-          "https://dns10.quad9.net/dns-query"
-        ];
         bootstrap_dns = [
+          "9.9.9.9"
           "1.1.1.1"
-          "9.9.9.10"
+          "2620:fe::fe"
           "2606:4700:4700::1111"
-          "2620:fe::10"
         ];
       };
       querylog = {
