@@ -163,7 +163,7 @@ let
     name = "readest";
     services = rec {
       db = {
-        image = "supabase/postgres:17.12.0.010@sha256:5831b31b5bf0b9f26106b370fd05c3675880eb5278e16776db453ecb8bc99b75";
+        image = "supabase/postgres:17.12.0.013@sha256:1609fec2bcbc10119c7d67684ac7f8e673c32eab4abdf04e3603bb6cfe844138";
         restart = "unless-stopped";
         volumes = [
           "${source}/docker/volumes/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:ro"
@@ -321,7 +321,7 @@ let
       };
       rest = {
         # 発行直後の JWT を散発的に誤拒否する不具合の修正版（PostgREST #5196）。
-        image = "postgrest/postgrest:v16.8@sha256:ffef8afee67c1496cf617f21720073295ea5cf8809e8b9b9c1adbb58853f68fe";
+        image = "postgrest/postgrest:v18.0@sha256:69ce4e101755c94fd8381ba9a1fc69793a1853fb53dc3482a0771da98205dcaa";
         restart = "unless-stopped";
         depends_on.db.condition = "service_healthy";
         environment = {
@@ -336,7 +336,7 @@ let
         command = [ "postgrest" ];
       };
       storage = {
-        image = "chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168";
+        image = "chrislusf/seaweedfs:4.59@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef";
         restart = "unless-stopped";
         environment = {
           AWS_ACCESS_KEY_ID = env "S3_ACCESS_KEY_ID";

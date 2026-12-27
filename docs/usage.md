@@ -14,6 +14,7 @@ git -C "$NH_FLAKE" pull --ff-only
 
 Slate の既存トンネルの入力・常駐化は [MCP トンネル手順](jupiter-mcp-runbook.md)を使う。
 OpenWhispr の推論モデル常駐化は [OpenWhispr の運用手順](openwhispr-runbook.md)を使う。
+honzin の更新・切り戻しは [honzin の運用手順](honzin-runbook.md)を使う。
 
 ### Flake app
 

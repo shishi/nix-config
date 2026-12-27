@@ -228,6 +228,7 @@ in
     ./samba.nix
     ./mcp.nix
     ./slate.nix
+    ./honzin.nix
     ./readest.nix
     ./openwhispr.nix
   ];

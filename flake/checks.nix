@@ -144,6 +144,11 @@
           touch $out
         '';
 
+        honzin-update-contract = pkgs.runCommand "honzin-update-contract" { } ''
+          ${pkgs.bash}/bin/bash ${../scripts/honzin-update.test.sh} ${../scripts/honzin-update.sh}
+          touch $out
+        '';
+
         # PR の CI はホストを評価するだけで fetchurl を実行しない。Renovate が自動マージする
         # 版とハッシュの組を、マージ前にここで取得・照合する。固定出力の取得結果は
         # system に依存しないので、arm64 向けの oracle-cloud-agent もここで照合できる。
