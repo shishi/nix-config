@@ -2,15 +2,15 @@
 
 Windows の OpenWhispr から、専用 Tailscale Service 経由で文字起こしと整形を利用します。
 録音・ホットキー・貼り付けはクライアントが担当します。
-推論ホストは起動時に文字起こし用の Whisper Large v3 Q5_0 と、整形と質問応答を兼ねる Qwen3.5-9B の Heretic 版を読み込みます。どちらもアイドル時にメモリーから解放しません。
+推論ホストは起動時に文字起こし用の Whisper Large v3 Q5_0 と、整形と質問応答を兼ねる Qwen3.8-9B Distill Heretic を読み込みます。どちらもアイドル時にメモリーから解放しません。
 Qwen は思考モードを既定で無効にしています。内蔵の MTP ヘッドが最大 6 トークンを下書きし、本体がまとめて検証します。
 
 ## 適用前の確認
 
 モデルの取得元と SHA-256 は `hosts/jupiter/openwhispr.nix` で宣言します。
 文字起こしを Self-Hosted に切り替える前に、Windows で選択中の Whisper ファイルが宣言と同じ SHA-256 であることを確認してください。
-整形には [DavidAU の The Defiant Fable](https://huggingface.co/DavidAU/Qwen3.5-9B-The-Defiant-Fable-Uncensored-Heretic-NEO-IMATRIX-MAX-MTP-GGUF) の `MTP-Q4_K_M.gguf` で終わるファイルと、同じ配布元の BF16 画像プロジェクターを使います。
-このモデルは Qwen3.5-9B を追加学習し、Heretic で回答の拒否を減らした派生版です。質問によっては回答を拒否することがあります。
+整形と質問応答には [mradermacher が配布する Qwen3.8-9B-Distill-uncensored-heretic](https://huggingface.co/mradermacher/Qwen3.8-9B-Distill-uncensored-heretic-GGUF) の `Q4_K_M` 版と、同じリビジョンの `mmproj-f16` 画像プロジェクターを使います。
+このモデルは Qwen3.5-9B に Qwen3.8 の応答を学習させ、Heretic で回答の拒否を減らした派生版です。質問によっては回答を拒否することがあります。
 MTP ヘッドはモデル本体に含まれます。別の下書き用ファイルは不要です。
 モデルと画像プロジェクターの版は固定し、自動更新の対象から外しています。
 推論エンジンは通常の Nixpkgs 更新に従います。
@@ -78,7 +78,7 @@ Dictation Cleanup の Self-Hosted URL は末尾を `/llm/v1` とし、モデル�
 Cherry Studio でも同じ `/llm/v1` を使います。モデル一覧に `qwen35` がなければ、モデル ID に `qwen35` を入力して手動で追加します。
 画像を送るには、モデル設定で画像入力（Vision）を有効にしてください。サーバーは OpenAI 互換 API の `image_url` 形式で画像を受け取ります。
 
-既存の `gemma-4-e4b` はそのまま使えます。モデル一覧や応答にこの互換名が表示されても、`qwen35` と同じ Qwen が応答します。
+既存の `gemma-4-e4b` はそのまま使えます。モデル一覧や応答にこの互換名が表示されても、`qwen35` と同じ Qwen3.8-9B Distill Heretic が応答します。
 
 切り替え前にローカル設定を控え、短い日本語と辞書語・固有名詞を含む長めの発話で出力と所要時間を記録します。
 専用 URL への直接の API 確認後、通常のホットキーで録音から貼り付けまで確認してください。
@@ -116,5 +116,7 @@ sudo systemctl restart openwhispr-models
 
 準備に成功すると両推論サービスも起動します。
 失敗した取得は旧完成世代を変更しません。
-モデル定義を含む以前の NixOS 世代へ戻すと、その世代に対応する保存済みモデルを再利用します。
-切り戻しに備え、必要な NixOS 世代とモデル世代を一緒に保持してください。
+以前の NixOS 世代へ戻すと、`openwhispr-models` はその世代のモデル一式が残っていれば再利用します。
+削除済みの場合は、その世代で指定した URL からモデル一式を再取得し、SHA-256 を照合します。
+公開モデルの再取得には配布元への接続が必要です。取得と照合が済み、推論サービスが起動するまで、文字起こしも整形も使えません。
+再取得せずに切り戻せるようにするには、必要な NixOS 世代とモデル世代を一緒に保持してください。
