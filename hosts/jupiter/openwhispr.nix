@@ -23,6 +23,11 @@ let
       url = "https://huggingface.co/mradermacher/Qwen3.8-9B-Distill-uncensored-heretic-GGUF/resolve/a5938404d09d736ce4cfcd8548f02f61209e30c4/Qwen3.8-9B-Distill-uncensored-heretic.mmproj-f16.gguf";
       sha256 = "e7533699652986a036394cf905d7babc0dd89bac8c6a99b24b1742e3d7c65a08";
     }
+    {
+      name = "vad.bin";
+      url = "https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin";
+      sha256 = "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987";
+    }
   ];
   generation = builtins.hashString "sha256" (builtins.toJSON models);
   stateDirectory = "/var/lib/openwhispr-models";
@@ -149,7 +154,7 @@ in
       serviceConfig = {
         RuntimeDirectory = "openwhispr-whisper";
         RuntimeDirectoryMode = "0700";
-        ExecStart = "${whisper}/bin/whisper-server --host 127.0.0.1 --port 8178 --model ${modelDirectory}/whisper.bin --language auto --convert --tmp-dir /run/openwhispr-whisper --inference-path /v1/audio/transcriptions";
+        ExecStart = "${whisper}/bin/whisper-server --host 127.0.0.1 --port 8178 --model ${modelDirectory}/whisper.bin --vad --vad-model ${modelDirectory}/vad.bin --vad-min-speech-duration-ms 100 --language auto --convert --tmp-dir /run/openwhispr-whisper --inference-path /v1/audio/transcriptions";
         ExecStartPost = "${lib.getExe ready} http://127.0.0.1:8178/health";
       };
     };
