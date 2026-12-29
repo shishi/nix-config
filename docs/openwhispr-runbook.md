@@ -72,13 +72,15 @@ curl --fail http://127.0.0.1:8179/slots | jq 'length == 2 and all(.[]; .speculat
 
 Service の登録・承認後に、Windows から到達する専用 HTTPS の完全修飾ドメイン名を確認します。
 Transcription の Self-Hosted URL は専用 URL の末尾に `/stt/v1` を付け、モデル欄を `large-q5` にします。
-Dictation Cleanup の Self-Hosted URL は末尾を `/llm/v1` とし、モデル欄を `qwen35` にします。
+Dictation Cleanup の Self-Hosted URL は専用 URL の末尾に `/llm/v1` を付けます。
+専用 URL の末尾に `/llm/v1/models` を付けて開き、応答の `data[0].id` をモデル欄に入力します。
+公開モデルでは、配布元の GGUF ファイル名から拡張子を除いたものがこの ID です。
 アプリがそれぞれ `/audio/transcriptions` と `/chat/completions` を追加します。
 
-Cherry Studio でも同じ `/llm/v1` を使います。モデル一覧に `qwen35` がなければ、モデル ID に `qwen35` を入力して手動で追加します。
+Cherry Studio でも同じ `/llm/v1` を使います。モデル一覧を更新し、確認した ID のモデルを選びます。手動で追加する場合も、モデル ID に同じ値を入力します。
 画像を送るには、モデル設定で画像入力（Vision）を有効にしてください。サーバーは OpenAI 互換 API の `image_url` 形式で画像を受け取ります。
 
-既存の `gemma-4-e4b` はそのまま使えます。モデル一覧や応答にこの互換名が表示されても、`qwen35` と同じ Qwen3.8-9B Distill Heretic が応答します。
+以前のモデル ID を保存した設定も、一覧に表示される ID に更新します。
 
 切り替え前にローカル設定を控え、短い日本語と辞書語・固有名詞を含む長めの発話で出力と所要時間を記録します。
 専用 URL への直接の API 確認後、通常のホットキーで録音から貼り付けまで確認してください。

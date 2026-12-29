@@ -6,6 +6,7 @@
   ...
 }:
 let
+  cleanupModelId = "Qwen3.8-9B-Distill-uncensored-heretic.Q4_K_M";
   models = [
     {
       name = "whisper.bin";
@@ -14,7 +15,7 @@ let
     }
     {
       name = "cleanup.gguf";
-      url = "https://huggingface.co/mradermacher/Qwen3.8-9B-Distill-uncensored-heretic-GGUF/resolve/a5938404d09d736ce4cfcd8548f02f61209e30c4/Qwen3.8-9B-Distill-uncensored-heretic.Q4_K_M.gguf";
+      url = "https://huggingface.co/mradermacher/Qwen3.8-9B-Distill-uncensored-heretic-GGUF/resolve/a5938404d09d736ce4cfcd8548f02f61209e30c4/${cleanupModelId}.gguf";
       sha256 = "7bda572597874a743ed26fbfbc0f9e75a782c5d1489115cc13032eb0812d4e23";
     }
     {
@@ -68,7 +69,7 @@ let
   cleanup = pkgs.llama-cpp.override { vulkanSupport = true; };
   cleanupWarmup = pkgs.writeText "openwhispr-cleanup-warmup.json" (
     builtins.toJSON {
-      model = "qwen35";
+      model = cleanupModelId;
       messages = [
         {
           role = "system";
@@ -156,7 +157,7 @@ in
       description = "OpenWhispr cleanup and chat with Qwen3.8-9B Distill Heretic";
       serviceConfig = {
         ExecStart =
-          "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias qwen35,gemma-4-e4b --parallel 2 --ctx-size 65536 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 6 -fa on --jinja --chat-template-kwargs "
+          "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias ${utils.escapeSystemdExecArg cleanupModelId} --parallel 2 --ctx-size 65536 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 6 -fa on --jinja --chat-template-kwargs "
           + utils.escapeSystemdExecArg (builtins.toJSON { enable_thinking = false; });
         ExecStartPost = [
           "${lib.getExe ready} http://127.0.0.1:8179/health"
