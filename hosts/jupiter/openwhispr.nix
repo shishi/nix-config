@@ -168,7 +168,7 @@ in
       description = "OpenWhispr cleanup and chat with Gemma 4 12B";
       serviceConfig = {
         ExecStart =
-          "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --model-draft ${modelDirectory}/mtp.gguf --alias ${utils.escapeSystemdExecArg cleanupModelId} --parallel 2 --ctx-size 65536 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 4 -fa on --jinja --chat-template-kwargs "
+          "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --model-draft ${modelDirectory}/mtp.gguf --alias ${utils.escapeSystemdExecArg cleanupModelId} --parallel 2 --ctx-size 65536 --cache-type-k q8_0 --cache-type-v q8_0 --cache-ram 4352 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 4 -fa on --jinja --chat-template-kwargs "
           + utils.escapeSystemdExecArg (builtins.toJSON { enable_thinking = false; });
         ExecStartPost = [
           "${lib.getExe ready} http://127.0.0.1:8179/health"
