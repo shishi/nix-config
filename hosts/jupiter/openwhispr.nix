@@ -6,7 +6,8 @@
   ...
 }:
 let
-  cleanupModelId = "Qwen3.8-9B-Distill-uncensored-heretic.Q4_K_M";
+  cleanupModelId = "gemma-4-12b-it-uncensored-Q3_K_M";
+  cleanupModelSource = "https://huggingface.co/zaakirio/gemma-4-12b-it-uncensored-GGUF/resolve/32880562ac43cb589a85afb864309fdcaf486fae";
   models = [
     {
       name = "whisper.bin";
@@ -15,13 +16,18 @@ let
     }
     {
       name = "cleanup.gguf";
-      url = "https://huggingface.co/mradermacher/Qwen3.8-9B-Distill-uncensored-heretic-GGUF/resolve/a5938404d09d736ce4cfcd8548f02f61209e30c4/${cleanupModelId}.gguf";
-      sha256 = "7bda572597874a743ed26fbfbc0f9e75a782c5d1489115cc13032eb0812d4e23";
+      url = "${cleanupModelSource}/${cleanupModelId}.gguf";
+      sha256 = "54e5bfac71eaa430299ddbb9a398d40272c1257802c8abbe35ee44876345af0c";
     }
     {
       name = "mmproj.gguf";
-      url = "https://huggingface.co/mradermacher/Qwen3.8-9B-Distill-uncensored-heretic-GGUF/resolve/a5938404d09d736ce4cfcd8548f02f61209e30c4/Qwen3.8-9B-Distill-uncensored-heretic.mmproj-f16.gguf";
-      sha256 = "e7533699652986a036394cf905d7babc0dd89bac8c6a99b24b1742e3d7c65a08";
+      url = "${cleanupModelSource}/mmproj-gemma-4-12B-it-bf16.gguf";
+      sha256 = "675ad6e68101ca9413ec806855c452362f0213f2dfc5800996b086fdb8119842";
+    }
+    {
+      name = "mtp.gguf";
+      url = "${cleanupModelSource}/mtp-gemma-4-12b-it-uncensored.gguf";
+      sha256 = "145db9094bc0f85f1701e255a2ed216dcc9800fc8bc8631ad00905b456bd451b";
     }
     {
       name = "vad.bin";
@@ -159,10 +165,10 @@ in
       };
     };
     openwhispr-cleanup = lib.recursiveUpdate inference {
-      description = "OpenWhispr cleanup and chat with Qwen3.8-9B Distill Heretic";
+      description = "OpenWhispr cleanup and chat with Gemma 4 12B";
       serviceConfig = {
         ExecStart =
-          "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --alias ${utils.escapeSystemdExecArg cleanupModelId} --parallel 2 --ctx-size 65536 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 6 -fa on --jinja --chat-template-kwargs "
+          "${cleanup}/bin/llama-server --host 127.0.0.1 --port 8179 --model ${modelDirectory}/cleanup.gguf --mmproj ${modelDirectory}/mmproj.gguf --model-draft ${modelDirectory}/mtp.gguf --alias ${utils.escapeSystemdExecArg cleanupModelId} --parallel 2 --ctx-size 65536 --gpu-layers auto --sleep-idle-seconds -1 --spec-type draft-mtp --spec-draft-n-min 0 --spec-draft-n-max 4 -fa on --jinja --chat-template-kwargs "
           + utils.escapeSystemdExecArg (builtins.toJSON { enable_thinking = false; });
         ExecStartPost = [
           "${lib.getExe ready} http://127.0.0.1:8179/health"

@@ -30,14 +30,19 @@ if model_url.scheme == "file":
 else:
     expected_id = PurePosixPath(model_url.path).stem
     assert model_id == expected_id, f"Expected cleanup model ID {expected_id!r}, got {model_id!r}"
-assert cleanup[cleanup.index("--mmproj") + 1].endswith("/mmproj.gguf")
+assert model_path.parent.name == manifest["generation"], "The cleanup server must load the generation prepared by the manifest"
+for flag, filename in (("--mmproj", "mmproj.gguf"), ("--model-draft", "mtp.gguf")):
+    assert cleanup.count(flag) == 1, f"The cleanup server must set {flag} once"
+    assert PurePosixPath(cleanup[cleanup.index(flag) + 1]) == model_path.with_name(filename), (
+        f"The cleanup server must load {filename} from the same generation as the model"
+    )
+    assert any(model["name"] == filename for model in manifest["models"]), f"The manifest must include {filename}"
 slots = int(cleanup[cleanup.index("--parallel") + 1])
 assert slots == 2, "Dictation must be able to run alongside chat"
 assert int(cleanup[cleanup.index("--ctx-size") + 1]) == slots * 32768
 assert cleanup[cleanup.index("--spec-type") + 1] == "draft-mtp"
-assert "--model-draft" not in cleanup
 assert cleanup[cleanup.index("--spec-draft-n-min") + 1] == "0"
-assert cleanup[cleanup.index("--spec-draft-n-max") + 1] == "6"
+assert cleanup[cleanup.index("--spec-draft-n-max") + 1] == "4"
 assert cleanup[cleanup.index("-fa") + 1] == "on"
 assert "--jinja" in cleanup
 assert json.loads(cleanup[cleanup.index("--chat-template-kwargs") + 1]) == {"enable_thinking": False}
