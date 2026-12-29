@@ -291,7 +291,7 @@ let
         };
       };
       auth = {
-        image = "supabase/gotrue:v2.200.0@sha256:d802683e59043f37d2e08be01cdbdc496f0003d971b0baff6963060180cc601e";
+        image = "supabase/gotrue:v2.201.0@sha256:49df576762d43ec091612436171f39c22afc7f890252405f040541fbeaa3de0b";
         restart = "unless-stopped";
         depends_on.db.condition = "service_healthy";
         environment = {
