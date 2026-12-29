@@ -42,6 +42,15 @@ assert cleanup[cleanup.index("-fa") + 1] == "on"
 assert "--jinja" in cleanup
 assert json.loads(cleanup[cleanup.index("--chat-template-kwargs") + 1]) == {"enable_thinking": False}
 whisper = shlex.split(config["services"]["openwhispr-whisper"]["exec"])
+assert "--vad" in whisper, "Whisper must detect speech before transcribing"
+assert "--vad-model" in whisper, "Whisper must load the prepared VAD model"
+assert "--vad-min-speech-duration-ms" in whisper, "The default VAD duration drops short replies"
+assert whisper[whisper.index("--vad-min-speech-duration-ms") + 1] == "100"
+whisper_model = PurePosixPath(whisper[whisper.index("--model") + 1])
+vad_model = PurePosixPath(whisper[whisper.index("--vad-model") + 1])
+assert vad_model == whisper_model.with_name("vad.bin"), "Whisper must load both models from the same generation"
+assert vad_model.parent.name == manifest["generation"], "Whisper must load the generation prepared by the manifest"
+assert any(model["name"] == vad_model.name for model in manifest["models"]), "The manifest must include the VAD model"
 assert "--convert" in whisper
 assert whisper[whisper.index("--language") + 1] == "auto"
 assert whisper[whisper.index("--inference-path") + 1] == "/v1/audio/transcriptions"

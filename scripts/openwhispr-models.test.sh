@@ -17,12 +17,14 @@ write_manifest() {
     --arg whisper_sha256 "$3" \
     --arg cleanup_sha256 "$4" \
     --arg mmproj_sha256 "$mmproj" \
+    --arg vad_sha256 "$vad" \
     '{
       generation: $generation,
       models: [
         {name: "whisper.bin", url: ($source_url + "/whisper.bin"), sha256: $whisper_sha256},
         {name: "cleanup.gguf", url: ($source_url + "/cleanup.gguf"), sha256: $cleanup_sha256},
-        {name: "mmproj.gguf", url: ($source_url + "/mmproj.gguf"), sha256: $mmproj_sha256}
+        {name: "mmproj.gguf", url: ($source_url + "/mmproj.gguf"), sha256: $mmproj_sha256},
+        {name: "vad.bin", url: ($source_url + "/vad.bin"), sha256: $vad_sha256}
       ]
     }' > "$scratch/$1.json"
 }
@@ -44,6 +46,7 @@ require_generation() {
   require_model "$state/$generation/whisper.bin" "$2"
   require_model "$state/$generation/cleanup.gguf" "$3"
   require_model "$state/$generation/mmproj.gguf" "$mmproj"
+  require_model "$state/$generation/vad.bin" "$vad"
   [[ ! -e "$state/$generation/mtp.gguf" ]] || fail "An external drafter was published."
 }
 
@@ -62,7 +65,10 @@ printf 'Whisper B\n' > "$scratch/b/whisper.bin"
 printf 'Cleanup B\n' > "$scratch/b/cleanup.gguf"
 printf 'Projector\n' > "$scratch/a/mmproj.gguf"
 cp "$scratch/a/mmproj.gguf" "$scratch/b/mmproj.gguf"
+printf 'VAD\n' > "$scratch/a/vad.bin"
+cp "$scratch/a/vad.bin" "$scratch/b/vad.bin"
 mmproj=5962464e313e88abae6c156ce0e1573250ecfeaba8055b1f2f08d5e808f6889e
+vad=08c48af87534bee3e62310bbc61b92f24bf8b0c39115218b92d5435f7ba64c33
 a_whisper=7957bfc14f3b0107175e0e1d8400b222c879698977616ca4eee5aa3399907cbd
 a_cleanup=34a85e68941646425b1acf69df9dafee0f8a985fdb9b67f0e0741aab930007cc
 b_whisper=f01e7fd0a38ae52d925f601af5400f1adbb64a1df1e1b892f62d16b1562730b4
@@ -72,10 +78,10 @@ write_manifest a a "$a_whisper" "$a_cleanup"
 status=0
 prepare a || status=$?
 require_generation a "$a_whisper" "$a_cleanup"
-[[ $status == 0 ]] || fail "Expected exit 0 when publishing all three files, got $status."
-echo 'Published three verified, read-only files.'
+[[ $status == 0 ]] || fail "Expected exit 0 when publishing all four files, got $status."
+echo 'Published four verified, read-only files.'
 
-rm "$scratch/a/whisper.bin" "$scratch/a/cleanup.gguf" "$scratch/a/mmproj.gguf"
+rm "$scratch/a/whisper.bin" "$scratch/a/cleanup.gguf" "$scratch/a/mmproj.gguf" "$scratch/a/vad.bin"
 prepare a
 require_generation a "$a_whisper" "$a_cleanup"
 echo 'Reused a complete generation with all sources removed.'
@@ -98,7 +104,7 @@ require_permanent_failure d
 require_generation b "$b_whisper" "$b_cleanup"
 echo 'Rejected a missing projector and preserved the previous generation.'
 
-rm "$scratch/b/whisper.bin" "$scratch/b/cleanup.gguf"
+rm "$scratch/b/whisper.bin" "$scratch/b/cleanup.gguf" "$scratch/b/vad.bin"
 prepare a
 require_generation a "$a_whisper" "$a_cleanup"
 require_generation b "$b_whisper" "$b_cleanup"
