@@ -114,7 +114,7 @@
             emptyGraph = pkgs.writeText "openwhispr-empty-derivations.json" "{}";
           in
           pkgs.runCommand "openwhispr-contract" { } ''
-            ${pkgs.python3.interpreter} ${../scripts/openwhispr-contract.test.py} ${configFile}
+            ${pkgs.python3.interpreter} ${../scripts/openwhispr-contract.test.py} ${configFile} ${modelManifest}
             ${pkgs.python3.interpreter} ${../scripts/openwhispr-model-closure.py} ${modelManifest} ${emptyGraph}
             if ${pkgs.python3.interpreter} ${../scripts/openwhispr-model-closure.py} ${modelManifest} ${forbiddenGraph} > forbidden.log 2>&1; then
               echo "The closure check accepted a model output" >&2

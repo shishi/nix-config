@@ -1,8 +1,11 @@
 import json
 import shlex
 import sys
+from pathlib import PurePosixPath
+from urllib.parse import urlsplit
 
 config = json.load(open(sys.argv[1]))
+manifest = json.load(open(sys.argv[2]))
 
 for name, port in (("whisper", "8178"), ("cleanup", "8179")):
     service = config["services"].get("openwhispr-" + name, {})
@@ -16,8 +19,17 @@ for name, port in (("whisper", "8178"), ("cleanup", "8179")):
 
 cleanup = shlex.split(config["services"]["openwhispr-cleanup"]["exec"])
 assert cleanup[cleanup.index("--sleep-idle-seconds") + 1] == "-1"
-assert set(cleanup[cleanup.index("--alias") + 1].split(",")) == {"qwen35", "gemma-4-e4b"}
-assert cleanup[cleanup.index("--model") + 1].endswith("/cleanup.gguf")
+model_path = PurePosixPath(cleanup[cleanup.index("--model") + 1])
+assert model_path.name == "cleanup.gguf"
+model = next(model for model in manifest["models"] if model["name"] == model_path.name)
+model_url = urlsplit(model["url"])
+assert cleanup.count("--alias") == 1, "The cleanup server must advertise one model ID"
+model_id = cleanup[cleanup.index("--alias") + 1]
+if model_url.scheme == "file":
+    assert model_id and "," not in model_id, "The cleanup server must advertise one model ID"
+else:
+    expected_id = PurePosixPath(model_url.path).stem
+    assert model_id == expected_id, f"Expected cleanup model ID {expected_id!r}, got {model_id!r}"
 assert cleanup[cleanup.index("--mmproj") + 1].endswith("/mmproj.gguf")
 slots = int(cleanup[cleanup.index("--parallel") + 1])
 assert slots == 2, "Dictation must be able to run alongside chat"
