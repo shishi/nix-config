@@ -4,8 +4,8 @@
   fetchurl,
 }:
 let
-  tag = "v1.8.1";
-  sha256 = "69ed119d794b772eaeab84e7384043a8557c3b336c7a1988284ad682549bb191";
+  tag = "v1.9.0";
+  sha256 = "7116cbf0095f142ed3c614aea80fb6738c917097038282fc30b0e30654d7c72c";
 in
 stdenvNoCC.mkDerivation {
   pname = "agentgateway";
